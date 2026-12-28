@@ -921,6 +921,10 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                 <button
                   onClick={() => {
                     const pos = c!.content.indexOf(a.evidence_quote);
+                    if (pos !== c!.content.lastIndexOf(a.evidence_quote)) {
+                      M("原文存在多处相同证据，请人工定位");
+                      return;
+                    }
                     if (pos >= 0 && editor.current) {
                       editor.current.focus();
                       editor.current.setSelectionRange(
@@ -944,6 +948,7 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                           await api(
                             "proposals/" + a.id,
                             {
+                              previous: a.payload_json,
                               payload_json: JSON.stringify({
                                 value: JSON.parse(v),
                               }),
@@ -968,6 +973,9 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                   run(async () => {
                     await api("chapters/" + c!.id + "/proposals/commit", {
                       base_updated_at: c!.updated_at,
+                      reviewed: Object.fromEntries(
+                        proposals.map((a) => [a.id, a.payload_json]),
+                      ),
                       approved_ids: j ? [] : chosen,
                       rejected_ids: j ? chosen : [],
                     });

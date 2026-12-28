@@ -197,7 +197,7 @@ def test_audit(studio, monkeypatch):
         base_updated_at=c[0]["updated_at"],
     )
     r("characters/" + a["id"] + "/lock", dict(is_locked=1), "PATCH")
-    r(path + "/proposals/commit", data, status=409)
+    r(path + "/proposals/commit", data, status=423)
     assert not r(path)["summary"] and len(r(path + "/proposals")) == 2
     r("characters/" + a["id"] + "/lock", dict(is_locked=0), "PATCH")
     data["approved_ids"] = [x["id"] for x in r(path + "/audit", {})]
@@ -268,3 +268,90 @@ def test_large_book(studio, tmp_path):
         assert db.execute("select count(*) from scenes").fetchone()[0] == 3001
     z = zipfile.ZipFile(io.BytesIO(r(b + "export").content))
     assert z.read("卷0001/001003.md").decode().endswith(content)
+
+
+def test_review_and_repair(studio, monkeypatch):
+    r, b, v, c, s = studio
+    target = "chapters/" + c[0]["id"]
+    a = r(b + "characters", dict(name="陈砚"))
+    obj = {k: [] for k in story.kinds}
+    obj.update(
+        chapter_summary="字" * 201,
+        char_state_changes=[
+            dict(
+                character_id=a["id"],
+                delta={"power_level": "二重"},
+                change_reason="晋升",
+                evidence_quote="陈砚",
+            )
+        ],
+    )
+    calls = []
+
+    async def fake(route, env, prompt):
+        calls.append(route["temperature"])
+        return json.dumps(obj)
+
+    monkeypatch.setattr(story, "complete", fake)
+    cards = r(target + "/audit", {})
+    ids = {x["proposal_type"]: x["id"] for x in cards}
+    obj["extra"] = "bad"
+    r(target + "/audit", {}, status=422)
+    assert calls == [0.15, 0.15, 0, 0] and r(target + "/proposals") == cards
+    obj.pop("extra")
+
+    def commit(kind):
+        r(
+            target + "/proposals/commit",
+            dict(
+                approved_ids=[ids[kind]],
+                rejected_ids=[],
+                base_updated_at=r(target)["updated_at"],
+            ),
+        )
+
+    commit("chapter_summary")
+    commit("char_state")
+    assert not r(target + "/audit", {})
+    assert len(r(b + "character_state_logs")) == 1
+
+
+def test_preflight_and_stream(studio, monkeypatch):
+    r, b, v, c, s = studio
+    a = r(b + "characters", dict(name="甲"))
+    r(
+        b + "character_state_logs",
+        dict(character_id=a["id"], life_status="dead", change_reason="死"),
+    )
+    sc = "scenes/" + s["id"]
+    body = dict(
+        characters=[dict(character_id=a["id"], presence_type="present")],
+        foreshadowings=[],
+        beat_sheet="回忆",
+    )
+    r(sc + "/bindings", body, "PUT", 422)
+    assert r(sc)["beat_sheet"] == ""
+    flash = dict(flashback_character_ids=[a["id"]])
+    r(sc + "/bindings", dict(body, **flash), "PUT")
+    preview = r(sc + "/context", flash)
+
+    class Mock:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_lines(self):
+            yield "data: " + json.dumps({"choices": [{"delta": {"content": "好"}}]})
+            yield "data: [DONE]"
+
+    monkeypatch.setattr(
+        story.httpx.AsyncClient, "stream", lambda *args, **kwargs: Mock()
+    )
+    stream = r(sc + "/expand", dict(flash, preview_id=preview["preview_id"]))
+    assert "event: done" in stream.text and "好" in stream.text
+    assert r("chapters/" + c[1]["id"])["content"] == c[1]["content"]

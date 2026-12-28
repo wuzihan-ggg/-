@@ -1,5 +1,5 @@
 import json, hashlib, httpx, jsonschema
-from datetime import datetime, timezone
+
 from pathlib import Path
 from uuid import uuid4
 from xml.sax.saxutils import escape
@@ -64,7 +64,7 @@ def snapshot(db, p, n):
             "affiliation",
             "condition_note",
         ]:
-            if a[k] != None:
+            if a[k] is not None:
                 b[k] = a[k]
         for field, add, rem in [
             ("inventory", "add", "remove"),
@@ -94,6 +94,22 @@ def history(db, c):
     )
     idx = {x["id"]: x["chapter_order"] for x in chapters}
     fs = cards(db, "foreshadowings", p)
+    # Reconstruct approved actions in their current chapter order.
+    actions = query(
+        db,
+        """SELECT a.payload_json,a.chapter_id FROM state_change_proposals a
+         JOIN chapters c ON c.id=a.chapter_id JOIN volumes v ON v.id=c.volume_id
+         WHERE a.project_id=? AND a.proposal_type='foreshadowing_update' AND a.status='approved'
+         AND c.deleted_at IS NULL AND v.deleted_at IS NULL AND c.chapter_order<?
+         ORDER BY c.chapter_order,a.reviewed_at,a.rowid""",
+        p,
+        n,
+    )
+    latest = {}
+    for action in actions:
+        body = json.loads(action["payload_json"])
+        value = body.get("value", body)
+        latest[value["foreshadowing_id"]] = (value["new_status"], action["chapter_id"])
     for f in fs.values():
         for key, status in [
             ("resolved_chapter_id", "advanced"),
@@ -108,6 +124,8 @@ def history(db, c):
             and f["last_touched_chapter_id"] == f["planted_chapter_id"]
         ):
             f["status"] = "planted"
+        if f["id"] in latest:
+            f["status"], f["last_touched_chapter_id"] = latest[f["id"]]
     return chapters, idx, fs
 
 
@@ -229,6 +247,22 @@ def context(db, c, s, d):
             )
         ),
     ]
+    enabled = d.get("enabled_blocks", ["L0", "L1", "L2", "L3", "L4"])
+    ensure(
+        enabled and set(enabled) <= set(["L0", "L1", "L2", "L3", "L4"]),
+        "至少选择一个有效模块",
+    )
+
+    def over():
+        return (
+            sum(len(x) + 9 for i, x in enumerate(layers) if f"L{i}" in enabled) - 5900
+        )
+
+    while "L1" in enabled and sums and over() > 0:
+        sums.pop(0)
+        layers[1] = escape(outline + dump(sums))
+    if "L2" in enabled and over() > 0:
+        layers[2] = escape((tail or "")[over() :])
     blocks = []
     for n, text in enumerate(layers):
         key = f"L{n}"
@@ -238,7 +272,7 @@ def context(db, c, s, d):
                 id=key,
                 xml=xml,
                 estimated_tokens=len(xml),
-                enabled=key in d.get("enabled_blocks", ["L0", "L1", "L2", "L3", "L4"]),
+                enabled=key in enabled,
             )
         )
     return blocks, style, people
@@ -349,10 +383,27 @@ kinds = dict(
 )
 
 
+def basis(c, text):
+    # Accepting the summary must not invalidate other pending cards.
+    return digest([c["id"], c["chapter_order"], c["content"], text])
+
+
 def validate(kind, x, c):
     key = next(k for k, v in kinds.items() if v == kind)
     fmt = schema["properties"][key]
     jsonschema.validate(x, fmt.get("items", fmt))
+
+    def content(value):
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("不允许空白字段")
+        if isinstance(value, dict):
+            for item in value.values():
+                content(item)
+        if isinstance(value, list):
+            for item in value:
+                content(item)
+
+    content(x)
     if isinstance(x, dict):
         if not x["evidence_quote"].strip() or x["evidence_quote"] not in c["content"]:
             raise ValueError("证据不在原文")
@@ -417,7 +468,11 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
                 "遵守本书文风，只写本场最后一个节拍为止，遵守 POV 与知识边界，仅返回正文。"
                 + "".join(b["xml"] for b in blocks if b["enabled"])
             )
-            version = digest([s, c, blocks, r])
+            version = digest([s, c, blocks, r, d.get("flashback_character_ids", [])])
+            if len(prompt) > 6000:
+                warnings.append("输入估算超过 6000，请精简内容或调整模块")
+                ensure(action != "expand", warnings[-1])
+
             if action == "context":
                 return dict(
                     blocks=blocks,
@@ -428,6 +483,7 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
                 )
             if action == "expand":
                 ensure(d.get("preview_id") == version, "请重新预览", 409)
+                ensure(s["beat_sheet"].strip(), "请先填写场景细纲")
             else:
                 ensure(
                     d["target"]
@@ -511,7 +567,9 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
             + c["content"]
         )
         for attempt in range(3):
-            raw = await complete(r, env, prompt)
+            raw = await complete(
+                r if attempt == 0 else dict(r, temperature=0.0), env, prompt
+            )
             try:
                 obj = json.loads(raw, object_pairs_hook=unique)
                 jsonschema.validate(obj, schema)
@@ -542,7 +600,19 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
                 "update state_change_proposals set status='rejected',reviewed_at=CURRENT_TIMESTAMP where chapter_id=? and status='pending'",
                 (cid,),
             )
+            approved = {
+                (a["proposal_type"], dump(json.loads(a["payload_json"]).get("value")))
+                for a in query(
+                    db,
+                    "select proposal_type,payload_json from state_change_proposals where chapter_id=? and status='approved'",
+                    cid,
+                )
+            }
             for kind, x in items:
+                identity = (kind, dump(x))
+                if identity in approved:
+                    continue
+                approved.add(identity)
                 db.execute(
                     "insert into state_change_proposals(id,project_id,chapter_id,proposal_type,summary_text,payload_json,evidence_quote) values(?,?,?,?,?,?,?)",
                     (
@@ -551,7 +621,7 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
                         cid,
                         kind,
                         x if isinstance(x, str) else x.get("change_reason", kind),
-                        dump(dict(value=x, basis=digest([c, text]))),
+                        dump(dict(value=x, basis=basis(c, text))),
                         x.get("evidence_quote") if isinstance(x, dict) else None,
                     ),
                 )
@@ -576,6 +646,16 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
             except jsonschema.ValidationError:
                 raise HTTPException(422, "提案格式错误")
             ensure(known(x, facts(db, c)[0]))
+            ensure(
+                d.get("previous", a["payload_json"]) == a["payload_json"],
+                "提案已被修改",
+                409,
+            )
+            if isinstance(x, dict):
+                db.execute(
+                    "update state_change_proposals set evidence_quote=? where id=?",
+                    (x["evidence_quote"], i),
+                )
             payload["value"] = x
             db.execute(
                 "update state_change_proposals set payload_json=?,summary_text=? where id=?",
@@ -599,15 +679,26 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
                 "审核状态已变",
                 409,
             )
+            # A protected target takes priority over an outdated summary in the same batch.
+            for i in chosen:
+                x = json.loads(valid[i]["payload_json"])["value"]
+                if isinstance(x, dict):
+                    for k in ("character_id", "source_char_id", "target_char_id"):
+                        if x.get(k) in ids[k]:
+                            writable(scoped(db, "characters", x[k], p))
             for i in allids:
                 a = valid[i]
                 kind = a["proposal_type"]
                 payload = json.loads(a["payload_json"])
                 x = payload["value"]
-                if i in chosen:
+                if "reviewed" in d:
                     ensure(
-                        payload["basis"] == digest([c, text]), "依据已变，请重审", 409
+                        d["reviewed"].get(i) == a["payload_json"],
+                        "提案已变化，请刷新复核",
+                        409,
                     )
+                if i in chosen:
+                    ensure(payload["basis"] == basis(c, text), "依据已变，请重审", 409)
                     ensure(known(x, ids), "请补全实体映射")
                     if kind == "chapter_summary":
                         update(db, "chapters", cid, dict(summary=x))
