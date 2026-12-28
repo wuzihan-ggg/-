@@ -288,10 +288,12 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
     if (!safe()) return;
     const ids = (t === "scenes" ? scenes : list(t)).map((x) => x.id);
     if (from < 0 || to < 0 || to >= ids.length) return;
+    const base_ids = [...ids];
     ids.splice(to, 0, ids.splice(from, 1)[0]);
     await api(base + "reorder", {
       resource: t,
       ordered_ids: ids,
+      base_ids,
       chapter_id: c?.id,
     });
     await load(c?.id, s?.id);

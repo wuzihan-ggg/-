@@ -74,12 +74,13 @@ def create_app(root=ROOT):
         return db
 
     with closing(connect()) as db:
-        if not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE name='projects'"
-        ).fetchone():
-            db.executescript(
-                Path(__file__).with_name("db").joinpath("schema.sql").read_text("utf8")
-            )
+        schema=Path(__file__).with_name("db").joinpath("schema.sql").read_text("utf8")
+        expected={line.split()[2] for line in schema.splitlines() if line.startswith("CREATE TABLE ")}
+        existing={r[0] for r in db.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")}
+        if not existing:
+            db.executescript(schema.replace("CREATE TABLE projects", "BEGIN IMMEDIATE;\nCREATE TABLE projects",1)+"\nCOMMIT;")
+        elif expected-existing:
+            raise RuntimeError("书库缺少核心表，请先从备份恢复："+", ".join(sorted(expected-existing)))
         db.execute("CREATE VIRTUAL TABLE temp.probe USING fts5(body)")
         llm_router.initialize(db, env)
 

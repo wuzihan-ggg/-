@@ -75,7 +75,10 @@ def one(db, t, i, deleted=False):
     require(deleted or not a.get("deleted_at"), "已删除", 404)
     if t == "chapters":
         one(db, "volumes", a["volume_id"])
-    if t == "scenes":
+    if (
+        t in ("scenes", "relationship_events", "character_state_logs")
+        and a["chapter_id"]
+    ):
         one(db, "chapters", a["chapter_id"])
     if a.get("project_id"):
         one(db, "projects", a["project_id"])
@@ -282,13 +285,34 @@ def register(api, connect, path, env):
                 writable(scoped(db, "chapters", parent, p))
             if t == "chapters":
                 flt += " AND volume_id IN (SELECT id FROM volumes WHERE deleted_at IS NULL)"
-            old = rows(db, f"SELECT id,{k} FROM {t} WHERE {col}=?" + flt, (parent,))
-            require(
-                sorted(ids) == sorted(r["id"] for r in old), "目录已变，请刷新", 409
+            # Permute only live slots. Deleted rows keep their positions for restoration.
+            old = rows(
+                db,
+                f"SELECT id,{k} FROM {t} WHERE {col}=?" + flt + f" ORDER BY {k}",
+                (parent,),
             )
+            current = [x["id"] for x in old]
+            require(
+                isinstance(ids, list)
+                and len(ids) == len(old)
+                and set(ids) == set(current),
+                "目录已变，请刷新",
+                409,
+            )
+            require(data.get("base_ids", current) == current, "顺序已变，请刷新", 409)
+            targets = {i: r[k] for i, r in zip(ids, old)}
             for r in old:
-                n = ids.index(r["id"]) + 1
+                n = targets[r["id"]]
                 if n != r[k]:
+                    if t == "volumes":
+                        require(
+                            not db.execute(
+                                "SELECT 1 FROM chapters WHERE volume_id=? AND is_locked=1",
+                                (r["id"],),
+                            ).fetchone(),
+                            "包含锁定章节",
+                            423,
+                        )
                     guard(db, t, one(db, t, r["id"]))
                     update(db, t, r["id"], {k: n})
             return ids
@@ -521,7 +545,7 @@ def register(api, connect, path, env):
                 for t in sorted(soft - {"projects"})
                 for a in rows(
                     db,
-                    f"SELECT * FROM {t} WHERE project_id=? AND deleted_at IS NOT NULL AND julianday('now')-julianday(deleted_at)<=30",
+                    f"SELECT id,deleted_at,{'name' if t in ('characters', 'locations', 'plotlines') else 'content' if t == 'sparks' else 'title'} FROM {t} WHERE project_id=? AND deleted_at IS NOT NULL AND julianday('now')-julianday(deleted_at)<=30",
                     (p,),
                 )
             ]
@@ -657,6 +681,7 @@ def register(api, connect, path, env):
             )
             d = clean(db, t, pid, data, i)
             if t == "sparks":
+                d["client_updated_at"] = now()
                 require(not a["promoted_entity_id"])
             require(d)
             update(db, t, i, d)

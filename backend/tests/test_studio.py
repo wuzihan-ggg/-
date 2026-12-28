@@ -205,3 +205,66 @@ def test_audit(studio, monkeypatch):
     assert r(path)["summary"] == obj["chapter_summary"]
     assert len(r(b + "character_state_logs")) == 1
     r(path + "/proposals/commit", data, status=409)
+
+
+def test_restore_after_reorder(studio):
+    r, b, v, c, s = studio
+    ids = [x["id"] for x in c]
+    r("chapters/" + ids[1], method="DELETE")
+    r(b + "reorder", dict(resource="chapters", ordered_ids=ids[::-2]))
+    r("chapters/" + ids[1] + "/restore", {})
+    chapters = r(b + "chapters")
+    assert [x["chapter_order"] for x in chapters] == [1, 2, 3]
+    assert [x["id"] for x in chapters] == ids[::-1]
+    r(
+        b + "reorder",
+        dict(resource="chapters", base_ids=ids, ordered_ids=ids),
+        status=409,
+    )
+
+
+def test_large_book(studio, tmp_path):
+    r, b, v, c, s = studio
+    path = tmp_path / "data/novel.db"
+    p = c[0]["project_id"]
+    content = "渡口的水声渐远。" * 125
+    with sqlite3.connect(path) as db:
+        db.executemany(
+            "insert into chapters(id,project_id,volume_id,chapter_order,title,content,word_count) values(?,?,?,?,?,?,?)",
+            [
+                (str(i), p, v["id"], i, "第" + str(i) + "章", content, len(content))
+                for i in range(4, 1004)
+            ],
+        )
+        db.executemany(
+            "insert into scenes(id,chapter_id,scene_order,title) values(?,?,?,?)",
+            [
+                (str(i) + "-" + str(j), str(i), j, "场")
+                for i in range(4, 1004)
+                for j in range(1, 4)
+            ],
+        )
+        db.execute(
+            "insert into characters(id,project_id,name) values('hero',?,'主角')", (p,)
+        )
+        db.executemany(
+            "insert into character_state_logs(id,project_id,character_id,chapter_id,power_level,change_reason) values(?,?,'hero',?,?,'晋升')",
+            [(str(i), p, str(i), str(i)) for i in range(4, 1004)],
+        )
+    chapters = r(b + "chapters")
+    assert len(chapters) == 1003 and all("content" not in x for x in chapters)
+    assert len(r(b + "search?q=水声渐远")) == 1000
+    assert r("chapters/500/snapshot")["characters"][0]["power_level"] == "499"
+    assert (
+        r("scenes/500-1/context", {})["blocks"][2]["xml"]
+        == "<L2>" + content[-800:] + "</L2>"
+    )
+    backup = path.parent / "backups" / r("backups", {})["filename"]
+    with sqlite3.connect(backup) as db:
+        assert (
+            db.execute("select sum(length(content)) from chapters").fetchone()[0]
+            >= 1000000
+        )
+        assert db.execute("select count(*) from scenes").fetchone()[0] == 3001
+    z = zipfile.ZipFile(io.BytesIO(r(b + "export").content))
+    assert z.read("卷0001/001003.md").decode().endswith(content)
