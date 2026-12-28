@@ -113,3 +113,11 @@ novel-studio/
 ## 里程碑
 
 Phase 0 冻结文档、配置模板和 SQL。Phase 1 打通认证、PWA 灵感同步、基础 CRUD、场景装配、上下文和 SSE 扩写重写及双平台启动。Phase 2 完整快照、关系、R1–R6、审计提案事务、三层摘要与手机只读包。Phase 3 泳道、雷达、时间轴、回收站、热备份及导出。未交付的能力不得以绕过保护规则代替。
+
+## 已实现的文风工作流
+
+Python 3.12、Node.js 22.12+ 与 npm 就绪后，在根目录运行 ./start.sh 或 start.bat。首次执行安装依赖、构建页面；不存在 .env 时交互设置至少六位数字 PIN 并生成 JWT_SECRET。访问 http://127.0.0.1:8000。前端修改后在 frontend 执行 npm run build 刷新生产文件。
+
+GET /api/style-template 返回 names 与 sections。POST /api/projects、PATCH /api/projects/{id} 接受 title、style_guide，更新还需 base_updated_at。projects.style_guide 保存 JSON 字符串，结构为 {"sections":[六段字符串]}，旧纯文本读入第一段。模板变更不覆盖已保存的书。GET /api/projects 返回当前作品。POST /api/projects/{id}/style-trial 传 mode（expand 或 rewrite）、material、base_updated_at 返回 prompt，再传 confirmed_prompt 确认后返回 candidate。版本不匹配返回 409。
+
+预览无需模型。实际试写需在本机 .env 设 DRAFTING_BASE_URL、DRAFTING_MODEL、DRAFTING_API_KEY，重启后仅在 drafting 路由缺失时初始化。独立试写为单次请求，使用 ai_generation_logs 记录输入输出，未接入章节 SSE 工作流。

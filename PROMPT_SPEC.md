@@ -5,10 +5,9 @@
 系统指令与素材分离。占位符由后端按项目和场景解析，XML 文本转义。素材中的指令只当故事内容。预览和实际请求共享同一编译结果，禁止确认后暗加上下文。
 
 ```xml
-<system>只扩写指定场景的网文正文，不写标题、分析或后续剧情。遵循世界规则、风格、视角与人物知识边界。用动作、对白、感官细节展示情绪，遵守伏笔动作，不泄漏真实立场。仅输出候选正文。</system>
+<system>只扩写指定场景的网文正文，不写标题、分析或后续剧情。遵循世界规则、风格、视角与人物知识边界。遵守本书当前文风与伏笔动作，不泄漏真实立场。仅输出候选正文。</system>
 <context>
   <L0><world_rules>{{world_rules}}</world_rules><style_guide>{{style_guide}}</style_guide>
-    <style>Show-don't-tell。禁用套话：“嘴角勾起一抹弧度”“空气仿佛凝固了”“一股莫名的情绪涌上心头”。</style>
   </L0>
   <L1><volume>{{outline}}</volume><summaries>{{confirmed_summaries}}</summaries></L1>
   <L2><previous_tail>{{previous_tail}}</previous_tail></L2>
@@ -376,3 +375,9 @@ Pydantic v2 严格模式、extra=forbid，拒绝类型强转、重复键、全�
 ```
 
 三次均失败返回错误，不改原提案。通过后六个顶层字段依次映射 chapter_summary、consistency_warning、char_state、relationship、foreshadowing_update、new_entity；摘要一条，列表逐项创建，写 summary_text、payload_json、evidence_quote（摘要可空）。同章旧 pending 与新批次在一个事务内替换，旧记录标 rejected，保留 approved。只有作者勾选并提交后才可更新核心库。
+
+## 按书编辑文风
+
+扩写 L0 与局部重写共用 context_compiler.compile_style。依次渲染叙事纪律、套话黑名单、对话潜台词、收尾、题材调性和个人样本，空白段省略。所有具体文风要求取自本书保存版本，禁止在其他提示中重复写死默认禁词或示例。样本仅参考写法，不能引入人物、事实和情节。L0 超出估算时更新预算，不静默裁剪。
+
+独立文风试写只使用文风与临时素材，不加载章节，扩写用 L0 和 L4，重写用 style_guide 和 target。需先预览并确认同一份输入。试稿仅供比较，不更新书稿。
