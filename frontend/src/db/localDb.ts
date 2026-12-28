@@ -42,11 +42,13 @@ export function spark(
     client_device_id: device,
     client_updated_at: new Date().toISOString(),
     source: "text",
+    revision: crypto.randomUUID(),
   };
 }
 export async function sync(pid: string) {
   const list = await local.queue.where("project_id").equals(pid).toArray();
   if (!list.length) return [];
+  const sentById = new Map(list.map((x) => [x.id, x]));
   const result = await api("sync/push", {
     sparks: list.filter((x) => !x.scene_id),
     drafts: list.filter((x) => x.scene_id),
@@ -55,7 +57,7 @@ export async function sync(pid: string) {
     for (const a of result.acked) {
       const id = a.scene_id || a.id,
         current = await local.queue.get(id),
-        sent = list.find((x) => x.id === id);
+        sent = sentById.get(id);
       if (
         current &&
         sent &&
@@ -65,5 +67,8 @@ export async function sync(pid: string) {
         await local.queue.delete(id);
     }
   });
-  return [...result.conflicts, ...result.errors];
+  return [...result.conflicts, ...result.errors].map((x) => ({
+    ...x,
+    local: sentById.get(x.scene_id || x.id),
+  }));
 }

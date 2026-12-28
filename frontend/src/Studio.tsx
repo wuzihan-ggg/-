@@ -166,7 +166,17 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
       notes: await api("sparks?project_id=" + p),
     });
   }
+  const syncing = useRef(false);
   async function ping() {
+    if (syncing.current) return;
+    syncing.current = true;
+    try {
+      await refreshQueue();
+    } finally {
+      syncing.current = false;
+    }
+  }
+  async function refreshQueue() {
     const n = await local.queue.where("project_id").equals(p).count();
     N(n);
     try {
@@ -175,6 +185,11 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
       if (n) {
         const issues = await sync(p);
         K(issues);
+        window.dispatchEvent(new Event("notesSynced"));
+        if (localStorage["cache" + p])
+          await local.books.update(p, {
+            notes: await api("sparks?project_id=" + p),
+          });
         N(await local.queue.where("project_id").equals(p).count());
       }
     } catch (e) {
@@ -187,7 +202,11 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
     void run(() => load());
     void ping();
     const t = setInterval(ping, 8000);
-    return () => clearInterval(t);
+    window.addEventListener("online", ping);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", ping);
+    };
   }, []);
   useEffect(() => {
     if (!dirty) return;
@@ -196,11 +215,15 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty]);
   async function resolve(x: Row, mode: number) {
-    const a = await local.queue.get(x.scene_id);
+    const a = await local.queue.get(x.scene_id || x.id);
     if (!a) return;
     if (!mode && !confirm("丢弃手机稿？")) return;
     await local.transaction("rw", local.queue, async () => {
-      if (mode === 2) await local.queue.put(spark(p, a.beat_sheet, ["细纲"]));
+      const current = await local.queue.get(a.id);
+      if (!current || current.revision !== x.local?.revision)
+        throw Error("本地版本已改动，请重新同步");
+      if (mode === 2)
+        await local.queue.put(spark(p, a.beat_sheet ?? a.content, ["另存"]));
       if (mode === 1)
         await local.queue.put({
           ...a,
@@ -1094,7 +1117,16 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
           onClick={() =>
             run(async () => {
               if (safe()) {
+                if (
+                  !confirm(
+                    "退出将清除本设备的离线阅读副本，未同步队列保留。确认退出？",
+                  )
+                )
+                  return;
                 await api("auth/logout", {});
+                await local.books.clear();
+                for (const key of Object.keys(localStorage))
+                  if (key.startsWith("cache")) localStorage.removeItem(key);
                 location.reload();
               }
             })
@@ -1111,23 +1143,27 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
       </div>
       {conflicts.map((x) => (
         <article key={x.id || x.scene_id}>
-          {x.detail || x.content || "细纲分叉 · 电脑端 " + x.beat_sheet}
-          {x.scene_id && !x.status && (
-            <div className="row">
-              <button
-                onClick={async () =>
-                  alert((await local.queue.get(x.scene_id))?.beat_sheet)
-                }
-              >
-                查看手机稿
+          <h3>{x.detail || "两端版本分叉"}</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <section>
+              电脑端 · {x.updated_at}
+              <pre>{x.beat_sheet ?? x.content}</pre>
+            </section>
+            <section>
+              手机稿 · {x.local?.base_updated_at || x.local?.client_updated_at}
+              <pre>{x.local?.beat_sheet ?? x.local?.content}</pre>
+            </section>
+          </div>
+          <div className="row">
+            <button onClick={() => run(() => resolve(x, 0))}>保留电脑端</button>
+            {x.scene_id && !x.status && (
+              <button onClick={() => run(() => resolve(x, 1))}>
+                以手机覆盖
               </button>
-              {["保留电脑端", "以手机覆盖", "另存为灵感"].map((label, i) => (
-                <button key={label} onClick={() => run(() => resolve(x, i))}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
+            )}
+            <button onClick={() => run(() => resolve(x, 2))}>另存为灵感</button>
+            <button onClick={() => K([])}>稍后处理</button>
+          </div>
         </article>
       ))}
       <fieldset

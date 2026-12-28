@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, local, Row, spark } from "./db/localDb";
+import { api, local, Row, spark, sync } from "./db/localDb";
 export function Notes({
   book,
   connected,
@@ -14,6 +14,7 @@ export function Notes({
   chapter?: Row;
 }) {
   const pid = book.id;
+  const [source, sourceSet] = useState("text");
   const [notes, N] = useState<Row[]>([]),
     [text, T] = useState(""),
     [tags, G] = useState<string[]>([]),
@@ -35,9 +36,13 @@ export function Notes({
   }
   useEffect(() => {
     reload().catch((e) => M(e.message));
+    const refresh = () => reload().catch((e) => M(e.message));
+    window.addEventListener("notesSynced", refresh);
+    return () => window.removeEventListener("notesSynced", refresh);
   }, [connected, pid]);
   async function save() {
     const row = spark(pid, text, tags, id || undefined);
+    row.source = source;
     await local.queue.put(row);
     T("");
     I("");
@@ -73,6 +78,12 @@ export function Notes({
         onChange={(e) => T(e.target.value)}
       />
       <div className="row">
+        <button
+          aria-pressed={source === "voice"}
+          onClick={() => sourceSet(source === "voice" ? "text" : "voice")}
+        >
+          语音转写
+        </button>
         {["人物", "场景", "伏笔", "对白"].map((x) => (
           <button
             key={x}
@@ -109,12 +120,52 @@ export function Notes({
                   ? "已同步"
                   : "待同步"}
             </p>
+            {connected && n.updated_at && (
+              <div className="row">
+                {n.status !== "promoted" && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        await api(
+                          "sparks/" + n.id,
+                          {
+                            status:
+                              n.status === "archived" ? "inbox" : "archived",
+                            base_updated_at: n.updated_at,
+                          },
+                          "PATCH",
+                        );
+                        await reload();
+                      } catch (e) {
+                        M((e as Error).message);
+                      }
+                    }}
+                  >
+                    {n.status === "archived" ? "返回收件箱" : "归档"}
+                  </button>
+                )}
+                <button
+                  onClick={async () => {
+                    if (confirm("移至回收站，30 天内可还原？"))
+                      try {
+                        await api("sparks/" + n.id, undefined, "DELETE");
+                        await reload();
+                      } catch (e) {
+                        M((e as Error).message);
+                      }
+                  }}
+                >
+                  删除灵感
+                </button>
+              </div>
+            )}
             {!n.promoted_entity_id && (
               <div className="row">
                 <button
                   onClick={() => {
                     T(n.content);
                     I(n.id);
+                    sourceSet(n.source);
                     G(JSON.parse(n.tags_json));
                   }}
                 >
@@ -150,9 +201,33 @@ export function Offline() {
     [msg, M] = useState("");
   useEffect(() => {
     local.books.toArray().then(B);
+    async function reconnect() {
+      try {
+        await api("auth/session");
+        for (const book of await local.books.toArray()) {
+          const problems = await sync(book.id);
+          if (problems.length) M("存在待处理冲突，请重新连接并打开对应作品");
+        }
+        window.dispatchEvent(new Event("notesSynced"));
+      } catch {
+        /* retain offline edits */
+      }
+    }
+    window.addEventListener("online", reconnect);
+    const timer = setInterval(reconnect, 15000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", reconnect);
+    };
   }, []);
   const b = books.find((x) => x.id === id) || books[0];
-  if (!b) return <p>没有可用的离线副本</p>;
+  if (!b)
+    return (
+      <main className="desk">
+        没有可用的离线副本
+        <button onClick={() => location.reload()}>返回登录</button>
+      </main>
+    );
   const scenes: Row[] = b.scenes || [];
   async function save() {
     const old = await local.queue.get(sid);

@@ -355,3 +355,44 @@ def test_preflight_and_stream(studio, monkeypatch):
     stream = r(sc + "/expand", dict(flash, preview_id=preview["preview_id"]))
     assert "event: done" in stream.text and "好" in stream.text
     assert r("chapters/" + c[1]["id"])["content"] == c[1]["content"]
+
+
+def test_partial_sync(studio):
+    r, b, v, c, s = studio
+    note = dict(
+        id=str(uuid4()),
+        project_id=c[0]["project_id"],
+        content="风声",
+        client_updated_at="2026-01-01T00:00:00Z",
+    )
+    r("chapters/" + c[1]["id"] + "/lock", dict(is_locked=1), "PATCH")
+    response = r(
+        "sync/push",
+        dict(
+            sparks=[note, {}],
+            drafts=[
+                dict(
+                    scene_id=s["id"],
+                    beat_sheet="不应写入",
+                    base_updated_at=s["updated_at"],
+                )
+            ],
+        ),
+    )
+    assert len(response["acked"]) == 1
+    assert [x["status"] for x in response["errors"]] == [422, 423]
+    r(
+        "sparks/" + note["id"] + "/promote",
+        dict(promoted_entity_type="characters", name="风"),
+    )
+    assert r(
+        "sync/push",
+        dict(
+            sparks=[
+                dict(note, content="旧稿", client_updated_at="2027-01-01T00:00:00Z")
+            ]
+        ),
+    )["errors"]
+    assert r("sparks/" + note["id"])["content"] == "风声"
+    r("sparks/" + note["id"], method="DELETE")
+    assert r("sync/push", dict(sparks=[note]))["errors"][0]["status"] == 404

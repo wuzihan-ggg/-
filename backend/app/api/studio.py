@@ -466,11 +466,15 @@ def register(api, connect, path, env):
         for key in ("sparks", "drafts"):
             for item in data.get(key, []):
                 spark = key == "sparks"
+                if not isinstance(item, dict):
+                    out["errors"].append(dict(status=422, detail="缺少记录"))
+                    continue
                 i = item.get("id" if spark else "scene_id")
                 ref = {"id" if spark else "scene_id": i}
                 try:
                     with tx(True) as db:
                         if spark:
+                            require(isinstance(i, str))
                             UUID(i)
                             p = item.get("project_id")
                             d = clean(
@@ -504,6 +508,11 @@ def register(api, connect, path, env):
                                     out["conflicts"].append(a)
                                     continue
                                 if dt > old:
+                                    require(
+                                        not a["promoted_entity_id"],
+                                        "已升格，请另存",
+                                        409,
+                                    )
                                     update(db, "sparks", i, d)
                             else:
                                 create(db, "sparks", p, d, i)
