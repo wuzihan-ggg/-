@@ -8,13 +8,13 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-import httpx
 import jwt
 from dotenv import dotenv_values
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .services import llm_router
 from .services.context_compiler import DEFAULT, SECTIONS, Guide, read_guide, trial_prompt
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +37,7 @@ class Trial(BaseModel):
     base_updated_at: str
     mode: Literal["expand", "rewrite"]
     material: str = Field(min_length=1, max_length=6000)
+    route_version: str | None = None
     confirmed_prompt: str | None = None
 
 
@@ -64,12 +65,7 @@ def create_app(root=ROOT):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='projects'").fetchone():
             db.executescript(Path(__file__).with_name("db").joinpath("schema.sql").read_text("utf8"))
         db.execute("CREATE VIRTUAL TABLE temp.probe USING fts5(body)")
-        if env.get("DRAFTING_BASE_URL") and env.get("DRAFTING_MODEL"):
-            with db:
-                db.execute("""INSERT OR IGNORE INTO model_routes
-                    (slot,provider_name,base_url,model_name,api_key_env)
-                    VALUES ('drafting','OpenAI-Compatible',?,?,'DRAFTING_API_KEY')""",
-                           (env["DRAFTING_BASE_URL"], env["DRAFTING_MODEL"]))
+        llm_router.initialize(db, env)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     failures = deque()
@@ -104,6 +100,8 @@ def create_app(root=ROOT):
             raise HTTPException(401, "请重新登录")
 
     api = APIRouter(prefix="/api", dependencies=[Depends(auth)])
+
+    llm_router.register(api, connect, env)
 
     def find(db, pid):
         row = db.execute("SELECT * FROM projects WHERE id=? AND deleted_at IS NULL", (pid,)).fetchone()
@@ -160,25 +158,11 @@ def create_app(root=ROOT):
         if book["updated_at"] != data.base_updated_at or data.confirmed_prompt not in (None, prompt):
             raise HTTPException(409, "文风或素材已变更，请重新预览")
         if data.confirmed_prompt is None:
-            return {"prompt": prompt}
-        if not route or not route["api_key_env"].endswith("_API_KEY") or not env.get(route["api_key_env"]):
-            raise HTTPException(503, "尚未配置 drafting 模型或密钥，可继续编辑和预览")
-        url = route["base_url"].rstrip("/") + "/chat/completions"
-        if not url.startswith("https://"):
-            raise HTTPException(422, "模型接口需要 HTTPS")
-        try:
-            async with httpx.AsyncClient(timeout=90) as client:
-                result = await client.post(url, headers={
-                    "Authorization": "Bearer " + env[route["api_key_env"]]},
-                    json={"model": route["model_name"], "temperature": route["temperature"],
-                          "max_tokens": route["max_tokens"],
-                          "messages": [{"role": "user", "content": prompt}]})
-                result.raise_for_status()
-                output = result.json()["choices"][0]["message"]["content"]
-                if not isinstance(output, str) or not output.strip():
-                    raise ValueError
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-            raise HTTPException(502, "模型请求失败，请核对配置或重试")
+            return {"prompt": prompt, "model": route["model_name"], "gateway": route["base_url"],
+                    "route_version": route["updated_at"]}
+        if data.route_version != route["updated_at"]:
+            raise HTTPException(409, "模型配置已变更，请重新预览")
+        output = await llm_router.complete(route, env, prompt)
         with closing(connect()) as db, db:
             db.execute("""INSERT INTO ai_generation_logs
                 (id,project_id,slot,model_name,compiled_prompt,output_text)

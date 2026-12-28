@@ -1,3 +1,4 @@
+import { ModelSettings } from "./ModelSettings";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -50,6 +51,11 @@ function Logo() {
   );
 }
 function App() {
+  const [route, setRoute] = useState({
+    model: "",
+    gateway: "",
+    route_version: "",
+  });
   const [tpl, T] = useState<Template>(),
     [books, B] = useState<Book[]>([]),
     [book, S] = useState<Book>();
@@ -175,15 +181,20 @@ function App() {
       mode,
       material,
       base_updated_at: book!.updated_at,
+      route_version: send ? route.route_version : undefined,
       confirmed_prompt: send ? prompt : undefined,
     });
     if (send) C(r.candidate);
-    else Q(r.prompt);
+    else {
+      setRoute(r);
+      Q(r.prompt);
+    }
   }
   return (
     <fieldset disabled={busy}>
       <header>
         <Logo />
+        <ModelSettings api={api} onSave={reset} />
         <div className="flex gap-3 items-center">
           <select
             aria-label="选择作品"
@@ -305,6 +316,9 @@ function App() {
               </button>
               {prompt && (
                 <>
+                  <p>
+                    正文模型 · {route.model} · {route.gateway}
+                  </p>
                   <pre>{prompt}</pre>
                   <p>
                     确认后将向已配置的模型发送以上全文，可能产生费用。试稿不会写入正文。

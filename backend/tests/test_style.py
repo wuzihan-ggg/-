@@ -55,7 +55,9 @@ def test_trial(mode, client, monkeypatch, tmp_path):
                               json={"choices": [{"message": {"content": "候选稿"}}]})
 
     monkeypatch.setattr(httpx.AsyncClient, "post", send)
-    prompt = client.post(url, json=data).json()["prompt"]
+    preview = client.post(url, json=data).json()
+    prompt = preview["prompt"]
+    data["route_version"] = preview["route_version"]
     assert all(x in prompt for x in sections)
     assert "&lt;/target&gt;" in prompt and "瞳孔骤缩" not in prompt
     assert client.post(url, json=dict(data, confirmed_prompt="旧")).status_code == 409

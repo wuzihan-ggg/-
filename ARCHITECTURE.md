@@ -118,6 +118,21 @@ Phase 0 冻结文档、配置模板和 SQL。Phase 1 打通认证、PWA 灵感�
 
 Python 3.12、Node.js 22.12+ 与 npm 就绪后，在根目录运行 ./start.sh 或 start.bat。首次执行安装依赖、构建页面；不存在 .env 时交互设置至少六位数字 PIN 并生成 JWT_SECRET。访问 http://127.0.0.1:8000。前端修改后在 frontend 执行 npm run build 刷新生产文件。
 
-GET /api/style-template 返回 names 与 sections。POST /api/projects、PATCH /api/projects/{id} 接受 title、style_guide，更新还需 base_updated_at。projects.style_guide 保存 JSON 字符串，结构为 {"sections":[六段字符串]}，旧纯文本读入第一段。模板变更不覆盖已保存的书。GET /api/projects 返回当前作品。POST /api/projects/{id}/style-trial 传 mode（expand 或 rewrite）、material、base_updated_at 返回 prompt，再传 confirmed_prompt 确认后返回 candidate。版本不匹配返回 409。
+GET /api/style-template 返回 names 与 sections。POST /api/projects、PATCH /api/projects/{id} 接受 title、style_guide，更新还需 base_updated_at。projects.style_guide 保存 JSON 字符串，结构为 {"sections":[六段字符串]}，旧纯文本读入第一段。模板变更不覆盖已保存的书。GET /api/projects 返回当前作品。POST /api/projects/{id}/style-trial 传 mode（expand 或 rewrite）、material、base_updated_at 返回 prompt，再传 route_version 和 confirmed_prompt 确认后返回 candidate。版本不匹配返回 409。
 
-预览无需模型。实际试写需在本机 .env 设 DRAFTING_BASE_URL、DRAFTING_MODEL、DRAFTING_API_KEY，重启后仅在 drafting 路由缺失时初始化。独立试写为单次请求，使用 ai_generation_logs 记录输入输出，未接入章节 SSE 工作流。
+预览无需模型。实际试写由全局 drafting 路由处理，发送前核对预览时的路由版本。独立试写为单次请求，使用 ai_generation_logs 记录输入输出，未接入章节 SSE 工作流。
+
+## 全局模型路由
+
+启动仅补齐缺失槽位，保留用户更改。方案 A 使用 deepseek、https://api.deepseek.com/v1 和 DEEPSEEK_API_KEY。兼容旧版首次启动同时指定 DRAFTING_BASE_URL 和 DRAFTING_MODEL 的显式覆盖，使用 DRAFTING_API_KEY。
+
+|slot|model_name|temperature|max_tokens|
+|---|---|---:|---:|
+|drafting|deepseek-v4-pro|0.80|3200|
+|auditing|deepseek-v4-pro|0.15|2500|
+|summarizing|deepseek-flash|0.20|600|
+|chat|deepseek-flash|0.70|2048|
+
+登录后 GET /api/model-routes 返回各槽位、configured 布尔值和 default 预设。PUT /api/model-routes/{slot} 提交 provider_name、base_url、model_name、api_key_env、temperature、max_tokens 与 updated_at，版本过期返回 409。POST /api/model-routes/{slot}/test?updated_at=版本 经用户确认后发固定短请求，输出上限 64 Token，不发送作品。测试成功表示收到有效响应，不保证复杂任务质量。
+
+服务端限制内置密钥的目的地址。自定义 HTTPS 网关在 .env 配对 MY_GATEWAY_BASE_URL 和 MY_GATEWAY_API_KEY，应用中填相同地址及变量名 MY_GATEWAY_API_KEY。配置密钥后重启服务。应用内路由编辑无需重启。
