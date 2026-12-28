@@ -1,0 +1,565 @@
+.bookBar {
+  padding: 12px 4%;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bookBar nav {
+  display: flex;
+  margin: 0 auto;
+  gap: 3px;
+}
+.bookBar nav button {
+  width: auto;
+  white-space: nowrap;
+  gap: 6px;
+  padding: 11px 14px;
+}
+.bookBar select {
+  max-width: 16vw;
+}
+.bookBar .chaptersLink {
+  padding: 10px 15px;
+}
+.sectionHead {
+  margin-bottom: 23px;
+}
+.eyebrow,
+.writing h3,
+.outlineDesk h2,
+.writing summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.eyebrow {
+  color: var(--green);
+  font-size: 14px;
+  line-height: 1.8;
+  letter-spacing: 0.05em;
+}
+.eyebrow svg,
+.nodeText svg {
+  flex-shrink: 0;
+}
+.modelsPage {
+  max-width: 800px;
+  margin-bottom: 40px;
+}
+.modelsPage .models {
+  max-height: none;
+  width: 100%;
+}
+.outlineGrid,
+.choiceGrid,
+.settingGrid,
+.pointFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+:is(.outlineGrid, .treeDesk) label {
+  display: block;
+  min-width: 0;
+  font-size: 14px;
+  color: #455d54;
+  margin-top: 14px;
+}
+:is(.outlineGrid, .treeDesk) :is(input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  display: block;
+  font-size: 16px;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  line-height: 1.75;
+  color: #19362d;
+}
+.outlineGrid article {
+  display: flex;
+  flex-direction: column;
+}
+.outlineGrid textarea {
+  height: 250px;
+}
+.outlineGrid article > textarea {
+  flex: 1;
+  min-height: 360px;
+  margin-top: 20px;
+}
+.outlineGrid small {
+  text-align: right;
+  margin-top: 6px;
+}
+.outlineGrid p {
+  margin-top: 8px;
+}
+.outlineDesk .save {
+  border: none;
+}
+.outlineDesk .save span {
+  margin-right: auto;
+}
+.treeDesk {
+  width: min(1190px, 94%);
+  padding-bottom: 75px;
+  overflow-wrap: anywhere;
+}
+.treeGrid {
+  display: grid;
+  grid-template-columns: minmax(320px, 34%) minmax(0, 1fr);
+  gap: 30px;
+  align-items: start;
+}
+.treeGrid section {
+  min-width: 0;
+}
+.mapPane {
+  position: sticky;
+  top: 15px;
+  max-height: calc(100dvh - 30px);
+  overflow: auto;
+  padding: 0 10px 15px 3px;
+  scrollbar-width: thin;
+}
+.mapPane .eyebrow {
+  font-weight: 600;
+}
+.mapPane .eyebrow button {
+  margin-left: auto;
+}
+.mapPane h1 {
+  margin: 0;
+  font-size: 28px;
+}
+.treeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.treeRow > span,
+.treeRow > h2 {
+  flex: 1;
+  min-width: 0;
+}
+.treeRow p,
+.treeRow small {
+  flex: 1;
+}
+.treeRow small {
+  font-size: 13px;
+}
+.emptyMap {
+  padding: 28px 0;
+}
+.branchMap {
+  padding: 10px 0 0;
+}
+.branch {
+  position: relative;
+  padding-left: 19px;
+}
+.branch::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: -22px;
+  bottom: 24px;
+  width: 12px;
+  border: solid #a9bfb3;
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 7px;
+}
+.branch:first-child::before {
+  display: none;
+}
+.branch::after {
+  content: "";
+  position: absolute;
+  bottom: 20px;
+  left: 3px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #468377;
+  background: #f6f5ef;
+  border-radius: 50%;
+}
+.branch.arc::after {
+  background: #176458;
+  height: 12px;
+  width: 12px;
+  left: 2px;
+}
+.branch.daily::after {
+  border-color: #b7915a;
+}
+.nodeLine {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  border: 1px solid #dde0d8;
+  background: #fffefa;
+  min-height: 48px;
+  box-shadow: 0 2px 4px #243c2c05;
+}
+.nodeText {
+  white-space: normal;
+  text-align: left;
+  flex: 1;
+  justify-content: start;
+  gap: 9px;
+  padding: 12px;
+  min-width: 0;
+}
+.nodeText span {
+  flex: 1;
+}
+.arc .nodeLine {
+  background: #e7efe6;
+  border-color: #c8d9ce;
+}
+.arc .nodeText {
+  font-weight: 600;
+  font-size: 16px;
+}
+.daily .nodeText,
+.interlude {
+  color: #916425;
+}
+.daily .nodeLine {
+  background: #fffaed;
+  border-color: #e9d9ba;
+}
+.nodeLine[data-current="true"] {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px #17645818;
+}
+.interlude {
+  margin: 0 0 0 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  min-height: 34px;
+  position: relative;
+}
+.addArc {
+  border: 1px dashed #89a398;
+  width: 100%;
+  margin: 18px 0 0;
+  background: #ffffff63;
+}
+.treeBack {
+  display: none;
+}
+.treeDesk article {
+  padding: clamp(20px, 3vw, 36px);
+}
+.treeDesk article h2 {
+  font-size: 25px;
+  margin: 8px 0 12px;
+}
+.treeIntro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 440px;
+  background:
+    radial-gradient(#52745e1a 1px, transparent 1px) 0 0/18px 18px,
+    #fffefa;
+}
+.treeIntro p {
+  max-width: 95%;
+}
+.treeDrawing {
+  border-radius: 50%;
+  width: 134px;
+  height: 134px;
+  background: #e8f0e8;
+  color: #176458;
+  display: grid;
+  place-items: center;
+  position: relative;
+  margin-bottom: 20px;
+}
+.treeDrawing svg:last-of-type {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  color: #93632e;
+}
+.choicePane .treeRow {
+  margin-top: 16px;
+}
+.choiceGrid {
+  margin: 26px 0;
+}
+.choiceGrid button {
+  flex-direction: column;
+  border: 1px solid #c4d8c9;
+  gap: 9px;
+  font-weight: 600;
+  font-size: 17px;
+  min-height: 145px;
+  padding: 15px 6px;
+  white-space: normal;
+}
+.choiceGrid small {
+  font-weight: 400;
+  font-size: 13px;
+}
+.choiceGrid button:last-child {
+  background: #e6f1e9;
+}
+.choiceGrid button:last-child:hover {
+  background: #d8eade;
+}
+.synopsis {
+  white-space: pre-wrap;
+  max-height: 40vh;
+  overflow: auto;
+}
+.pointTools {
+  justify-content: start;
+  border-top: 1px solid #dedfd6;
+  padding-top: 14px;
+}
+.danger {
+  color: #a5493c;
+  margin-left: auto;
+}
+.pointFields {
+  grid-template-columns: 1fr minmax(90px, 25%);
+}
+.settingGrid {
+  row-gap: 0;
+}
+.writing textarea {
+  height: 94px;
+}
+.writing textarea.plot {
+  height: 145px;
+}
+.writing textarea.storyText {
+  height: 350px;
+  line-height: 2.05;
+  font:
+    17px/2.05 Georgia,
+    "Songti SC",
+    serif;
+  padding: 16px;
+}
+.writing .scriptLabel svg {
+  display: inline;
+}
+.scriptLabel small {
+  float: right;
+}
+.savePoint {
+  background: #fffefa;
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  z-index: 1;
+}
+.writing details {
+  padding: 14px;
+}
+.writing summary {
+  font-size: 14px;
+  font-weight: 500;
+}
+.writing h3 {
+  font-weight: 600;
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+.writing .assist {
+  background: #eef3ed;
+  padding: 18px;
+  border-radius: 14px;
+  margin: 18px 0;
+}
+.assist .prevToggle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 12px 0;
+}
+.assist input {
+  accent-color: var(--green);
+}
+.assist textarea {
+  background: #fffefa;
+}
+.aiModes button {
+  background: #fffefa;
+  flex: 1;
+  margin-top: 10px;
+  border: 1px solid #d5dfd6;
+}
+.aiModes button:hover {
+  background: #dceade;
+}
+.promptReview,
+.compare {
+  margin-top: 20px;
+}
+.writing :is(pre, del) {
+  max-height: 55vh;
+  overflow: auto;
+  border-radius: 10px;
+}
+.writing pre:not(.candidate) {
+  background: #fffefa;
+  border: 1px solid #dfdfd5;
+}
+.writing del {
+  background: #e1e3e0;
+}
+.writing .candidate {
+  background: #def1df;
+}
+.placement {
+  margin-top: 24px;
+  border-top: 1px solid #dedfd6;
+  padding-top: 20px;
+}
+.placement select {
+  max-width: 100%;
+  flex: 1;
+}
+.placement .treeRow {
+  margin-top: 14px;
+}
+.treeNotice {
+  max-width: min(90%, 620px);
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #154d43;
+  color: white;
+  box-shadow: 0 4px 16px #172a2433;
+  padding: 4px 10px 4px 20px;
+  border-radius: 14px;
+  font-size: 14px;
+  z-index: 3;
+}
+.treeNotice button {
+  color: #fff6d6;
+}
+.treeNotice button:hover {
+  background: #34665c;
+}
+@media (max-width: 1023px) {
+  .bookBar nav {
+    order: 5;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .bookBar nav button {
+    font-size: 14px;
+    justify-content: center;
+    gap: 4px;
+    padding: 10px 5px;
+    flex: 1;
+  }
+  .bookBar select {
+    max-width: 22vw;
+  }
+  .bookBar {
+    padding: 10px 3% 5px;
+    gap: 6px;
+  }
+}
+@media (max-width: 899px) {
+  .treeGrid,
+  .outlineGrid {
+    display: block;
+  }
+  .outlineGrid article + article {
+    margin-top: 15px;
+  }
+  .mapPane {
+    position: static;
+    max-height: none;
+    padding: 0 3px;
+  }
+  .treeGrid:not(.showWork) .workPane,
+  .treeGrid.showWork .mapPane {
+    display: none;
+  }
+  .treeBack {
+    display: flex;
+    margin: 0 0 8px;
+  }
+  .treeNotice {
+    width: 92%;
+  }
+  .treeDesk article {
+    padding: 18px;
+  }
+  .interlude {
+    min-height: 39px;
+  }
+}
+@media (max-width: 550px) {
+  .bookBar .chaptersLink {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .bookBar .chaptersLink svg,
+  .bookBar strong svg {
+    display: none;
+  }
+  .bookBar strong {
+    font-size: 15px;
+  }
+  .bookBar button {
+    padding: 7px;
+  }
+  .bookBar select {
+    max-width: 23vw;
+    font-size: 13px;
+  }
+  .treeDesk article h2 {
+    font-size: 22px;
+  }
+  .choiceGrid,
+  .settingGrid,
+  .pointFields {
+    column-gap: 9px;
+  }
+  .settingGrid {
+    grid-template-columns: 1fr;
+  }
+  .settingGrid textarea {
+    height: 74px;
+  }
+  .choiceGrid button {
+    font-size: 15px;
+  }
+  .writing .assist {
+    margin-inline: -8px;
+    padding: 12px;
+  }
+  .treeDesk .primary,
+  .outlineDesk .save button {
+    padding: 11px;
+  }
+  .outlineDesk .save {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .outlineDesk .save span {
+    width: 100%;
+  }
+  .treeNotice {
+    bottom: 8px;
+  }
+}

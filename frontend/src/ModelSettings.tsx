@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Settings2, X } from "lucide-react";
 
 const labels = {
@@ -47,15 +47,22 @@ const fields = {
 type Props = {
   api: (path: string, data?: unknown, method?: string) => Promise<any>;
   onSave: () => void;
+  guard?: import("./Outline").Guard;
 };
-export function ModelSettings({ api, onSave }: Props) {
+export function ModelSettings({ api, onSave, guard }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState<Row>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const row = rows[index];
-  const dirty = JSON.stringify(row) !== JSON.stringify(draft);
+  const dirty = !!draft && JSON.stringify(row) !== JSON.stringify(draft);
+  useEffect(() => {
+    if (guard) void run(open);
+  }, [guard]);
+  useEffect(() => {
+    guard?.(dirty, busy);
+  }, [guard, dirty, busy]);
   function select(i: number, r?: Row) {
     if (dirty && !confirm("放弃本槽位未保存的修改？")) return;
     setIndex(i);
@@ -69,7 +76,7 @@ export function ModelSettings({ api, onSave }: Props) {
       await fn();
     } catch (e) {
       const error = (e as Error).message;
-      if (!draft) alert(error);
+      if (!draft && !guard) alert(error);
       else setMessage(error);
     } finally {
       setBusy(false);
@@ -107,12 +114,125 @@ export function ModelSettings({ api, onSave }: Props) {
     );
     setMessage("连接成功，已收到有效回复");
   }
+  if (!draft && guard)
+    return (
+      <main className="desk">
+        <p role="status">{message || "读取模型配置…"}</p>
+        {message && <button onClick={() => run(open)}>重试</button>}
+      </main>
+    );
   if (!draft)
     return (
       <button disabled={busy} onClick={() => run(open)}>
         <Settings2 size={17} />
         模型设置
       </button>
+    );
+  const panel = (
+    <fieldset disabled={busy}>
+      <div className="flex justify-between items-center">
+        <h2>{guard ? "调用配置" : "模型设置"}</h2>
+        {!guard && (
+          <button aria-label="关闭模型设置" onClick={() => select(0)}>
+            <X size={19} />
+          </button>
+        )}
+      </div>
+      <p>所有作品共用。每次只修改当前槽位。</p>
+      <div className="slots">
+        {rows.map((r, i) => (
+          <button
+            key={r.slot}
+            aria-pressed={index === i}
+            onClick={() => i !== index && select(i, r)}
+          >
+            {labels[r.slot]}
+            <small>{r.slot}</small>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap">
+        <button onClick={() => edit(row.default)}>方案 A · DeepSeek</button>
+        {alternatives.map((a) => (
+          <button key={a.provider_name} onClick={() => edit(a)}>
+            {a.provider_name === "dashscope"
+              ? "百炼 · Qwen4-Max"
+              : "OpenRouter · Sonnet 5.5"}
+          </button>
+        ))}
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(save);
+        }}
+      >
+        {(Object.keys(fields) as (keyof Config)[]).map((k) => {
+          const num = k === "temperature" || k === "max_tokens";
+          return (
+            <label key={k}>
+              {fields[k]}
+              <input
+                required
+                type={num ? "number" : k === "base_url" ? "url" : "text"}
+                min={k === "temperature" ? 0 : 1}
+                max={k === "temperature" ? 2 : undefined}
+                step={k === "temperature" ? "any" : 1}
+                pattern={
+                  k === "api_key_env" ? "[A-Z][A-Z0-9_]*_API_KEY" : undefined
+                }
+                value={Number.isNaN(draft[k]) ? "" : draft[k]}
+                onChange={(e) =>
+                  edit({ [k]: num ? e.target.valueAsNumber : e.target.value })
+                }
+              />
+            </label>
+          );
+        })}
+        <p>
+          {draft.api_key_env === row.api_key_env
+            ? row.configured
+              ? "密钥已配置"
+              : "密钥未配置"
+            : "保存后检查密钥"}{" "}
+          · 只填变量名，密钥值在本机 .env 设置。自定义网关使用同前缀的 API_KEY
+          和 BASE_URL。
+        </p>
+        <p role="status">
+          {busy
+            ? "处理中…"
+            : message ||
+              (dirty ? "有未保存的修改" : "预设模型的可用性以服务商回复为准。")}
+        </p>
+        <footer>
+          <button
+            type="button"
+            disabled={dirty || !row.configured}
+            onClick={() => run(test)}
+          >
+            测试连接
+          </button>
+          <button className="primary" disabled={!dirty}>
+            保存当前槽位
+          </button>
+        </footer>
+      </form>
+    </fieldset>
+  );
+  if (guard)
+    return (
+      <main className="desk modelsPage">
+        <div className="sectionHead">
+          <span className="eyebrow">
+            <Settings2 size={16} /> 全局配置
+          </span>
+          <h1>AI 模型</h1>
+          <p>
+            故事起稿、修改、润色均使用「正文与重写」。修改该槽位不会改变其他任务的模型。
+          </p>
+        </div>
+        <article className="models">{panel}</article>
+      </main>
     );
   return (
     <dialog
@@ -125,95 +245,7 @@ export function ModelSettings({ api, onSave }: Props) {
         if (!busy) select(0);
       }}
     >
-      <fieldset disabled={busy}>
-        <div className="flex justify-between items-center">
-          <h2>模型设置</h2>
-          <button aria-label="关闭模型设置" onClick={() => select(0)}>
-            <X size={19} />
-          </button>
-        </div>
-        <p>所有作品共用。每次只修改当前槽位。</p>
-        <div className="slots">
-          {rows.map((r, i) => (
-            <button
-              key={r.slot}
-              aria-pressed={index === i}
-              onClick={() => i !== index && select(i, r)}
-            >
-              {labels[r.slot]}
-              <small>{r.slot}</small>
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap">
-          <button onClick={() => edit(row.default)}>方案 A · DeepSeek</button>
-          {alternatives.map((a) => (
-            <button key={a.provider_name} onClick={() => edit(a)}>
-              {a.provider_name === "dashscope"
-                ? "百炼 · Qwen4-Max"
-                : "OpenRouter · Sonnet 5.5"}
-            </button>
-          ))}
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(save);
-          }}
-        >
-          {(Object.keys(fields) as (keyof Config)[]).map((k) => {
-            const num = k === "temperature" || k === "max_tokens";
-            return (
-              <label key={k}>
-                {fields[k]}
-                <input
-                  required
-                  type={num ? "number" : k === "base_url" ? "url" : "text"}
-                  min={k === "temperature" ? 0 : 1}
-                  max={k === "temperature" ? 2 : undefined}
-                  step={k === "temperature" ? "any" : 1}
-                  pattern={
-                    k === "api_key_env" ? "[A-Z][A-Z0-9_]*_API_KEY" : undefined
-                  }
-                  value={Number.isNaN(draft[k]) ? "" : draft[k]}
-                  onChange={(e) =>
-                    edit({ [k]: num ? e.target.valueAsNumber : e.target.value })
-                  }
-                />
-              </label>
-            );
-          })}
-          <p>
-            {draft.api_key_env === row.api_key_env
-              ? row.configured
-                ? "密钥已配置"
-                : "密钥未配置"
-              : "保存后检查密钥"}{" "}
-            · 只填变量名，密钥值在本机 .env 设置。自定义网关使用同前缀的 API_KEY
-            和 BASE_URL。
-          </p>
-          <p role="status">
-            {busy
-              ? "处理中…"
-              : message ||
-                (dirty
-                  ? "有未保存的修改"
-                  : "预设模型的可用性以服务商回复为准。")}
-          </p>
-          <footer>
-            <button
-              type="button"
-              disabled={dirty || !row.configured}
-              onClick={() => run(test)}
-            >
-              测试连接
-            </button>
-            <button className="primary" disabled={!dirty}>
-              保存当前槽位
-            </button>
-          </footer>
-        </form>
-      </fieldset>
+      {panel}
     </dialog>
   );
 }

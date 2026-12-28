@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .api import studio
+from .db import story_store
 from .services import llm_router
 from .services.context_compiler import (
     DEFAULT,
@@ -37,6 +38,7 @@ class Book(BaseModel):
     genre: str | None = None
     logline: str | None = None
     world_rules: str | None = None
+    outline: str | None = None
 
 
 class Edit(Book):
@@ -82,6 +84,7 @@ def create_app(root=ROOT):
         elif expected-existing:
             raise RuntimeError("书库缺少核心表，请先从备份恢复："+", ".join(sorted(expected-existing)))
         db.execute("CREATE VIRTUAL TABLE temp.probe USING fts5(body)")
+        story_store.install(db,path,existing)
         llm_router.initialize(db, env)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -127,7 +130,7 @@ def create_app(root=ROOT):
 
     def find(db, pid):
         row = db.execute(
-            "SELECT * FROM projects WHERE id=? AND deleted_at IS NULL", (pid,)
+            "SELECT p.*,t.outline FROM projects p JOIN story_trees t ON t.project_id=p.id WHERE p.id=? AND p.deleted_at IS NULL", (pid,)
         ).fetchone()
         if not row:
             raise HTTPException(404, "作品不存在")
@@ -139,7 +142,7 @@ def create_app(root=ROOT):
             books = [
                 dict(r)
                 for r in db.execute(
-                    "SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC"
+                    "SELECT p.*,t.outline FROM projects p JOIN story_trees t ON t.project_id=p.id WHERE p.deleted_at IS NULL ORDER BY p.updated_at DESC"
                 )
             ]
             for book in books:
@@ -177,6 +180,7 @@ def create_app(root=ROOT):
                     book.world_rules,
                 ),
             )
+            db.execute("INSERT INTO story_trees(project_id,outline) VALUES(?,?)",(pid,book.outline or ""))
             return find(db, pid)
 
     @api.patch("/projects/{pid}")
@@ -198,6 +202,8 @@ def create_app(root=ROOT):
             )
             if not changed.rowcount:
                 raise HTTPException(409, "作品已变更，请复制修改后刷新核对")
+            if book.outline is not None:
+                db.execute("UPDATE story_trees SET outline=? WHERE project_id=?",(book.outline,pid))
             return find(db, pid)
 
     @api.post("/projects/{pid}/style-trial")

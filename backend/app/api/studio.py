@@ -1,8 +1,9 @@
+from ..db import story_store
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from uuid import uuid4, UUID
 import json, sqlite3, io, zipfile
-from fastapi import HTTPException, Response, Request
+from fastapi import HTTPException, Response
 from ..services.story import snapshot, check, register_ai
 
 fields = {
@@ -211,6 +212,9 @@ def register(api, connect, path, env):
   INSERT INTO chapter_search(rowid,content) VALUES(new.rowid,new.content); END;
   INSERT INTO chapter_search(rowid,content) SELECT rowid,content FROM chapters WHERE rowid NOT IN (SELECT rowid FROM chapter_search);
   """)
+
+    from . import tree
+    tree.register(api,tx,env)
 
     @api.get("/auth/session")
     def session():
@@ -561,18 +565,8 @@ def register(api, connect, path, env):
 
     @api.post("/backups")
     def backup():
-        folder = path.parent / "backups"
-        folder.mkdir(exist_ok=True)
-        dest = folder / (str(uuid4()) + ".db")
         with closing(connect()) as db:
-            db.execute("VACUUM INTO ?", (str(dest),))
-        with closing(sqlite3.connect(dest)) as db:
-            require(
-                db.execute("pragma integrity_check").fetchone()[0] == "ok"
-                and not db.execute("pragma foreign_key_check").fetchall(),
-                "备份校验失败",
-                500,
-            )
+            dest=story_store.backup(db,path)
         return {"filename": dest.name}
 
     @api.get("/projects/{p}/export")
@@ -589,6 +583,7 @@ def register(api, connect, path, env):
                 + "\n"
                 + (book["style_guide"] or ""),
             )
+            tree.export_tree(db,p,z)
             for v in listing(db, p, "volumes"):
                 folder = f"卷{v['volume_order']:04}"
                 z.writestr(
@@ -716,6 +711,8 @@ def register(api, connect, path, env):
                     ).fetchone()[0],
                     "无法还原",
                 )
+            if t=="projects":
+                require(not db.execute("SELECT 1 FROM story_nodes WHERE project_id=? AND is_locked=1 AND deleted_at IS NULL",(i,)).fetchone(),"作品包含锁定的故事点",423)
             if t in ("volumes", "projects"):
                 for table, col in (
                     [("chapters", "volume_id")]

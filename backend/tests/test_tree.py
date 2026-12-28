@@ -1,0 +1,147 @@
+import io
+import json
+import secrets
+import zipfile
+
+from fastapi.testclient import TestClient
+import pytest
+
+from app.main import create_app
+
+
+def new_book(client, title="渡口"):
+    r = client.post(
+        "/api/projects",
+        json=dict(
+            title=title,
+            style_guide=json.dumps({"sections": ["对话独立成段"] + [""] * 5}),
+            logline="归乡",
+            outline="寻找旧友",
+            world_rules="北岸禁火",
+        ),
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+class Tree:
+    def __init__(self, client):
+        self.client = client
+        self.book = new_book(client)
+        self.base = "/api/projects/" + self.book["id"]
+        self.url = self.base + "/tree"
+        self.rev = 0
+
+    def call(self, suffix="", status=200, method="POST", **body):
+        res = self.client.request(
+            method, self.url + suffix, json={"revision": self.rev, **body}
+        )
+        assert res.status_code == status, res.text
+        data = res.json()
+        if status < 300 and "revision" in data:
+            self.rev = data["revision"]
+        return data
+
+    def add(self, title, parent_id=None, before_id=None):
+        return self.call(
+            status=201,
+            kind="daily" if before_id else "story" if parent_id else "arc",
+            parent_id=parent_id,
+            before_id=before_id,
+            title=title,
+        )["id"]
+
+    def read(self, n=None):
+        res = self.client.get(self.url, params={"focus": n} if n else {})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    def save(self, n, status=200, **changes):
+        old = self.read(n)["node"]
+        form = {
+            k: old[k]
+            for k in [
+                "title",
+                "plot",
+                "characters",
+                "environment",
+                "equipment",
+                "skills",
+                "cultivation",
+                "notes",
+                "target_words",
+                "draft_text",
+            ]
+        }
+        self.call("/" + n, status=status, method="PUT", **{**form, **changes})
+
+    def action(self, n, action, status=200):
+        return self.call("/" + n + "/action", status, action=action)
+
+
+@pytest.fixture
+def tree(tmp_path):
+    (tmp_path / ".env").write_text(
+        "LOCAL_ACCESS_PIN=123456\nJWT_SECRET="
+        + secrets.token_hex(32)
+        + "\nDEEPSEEK_API_KEY=test"
+    )
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/auth/login", json={"pin": "123456"}).is_success
+        yield Tree(client)
+
+
+def test_branches(tree):
+    a = tree.add("入城")
+    b = tree.add("夜渡")
+    c = tree.add("叩门", a)
+    d = tree.add("问路", a)
+    e = tree.add("问价", c)
+    f = tree.add("饮茶", a, d)
+    g = tree.add("看灯", None, b)
+
+    def ids():
+        return [x["id"] for x in tree.read()["nodes"]]
+
+    assert ids() == [a, c, e, f, d, g, b]
+    tree.action(d, "up")
+    assert ids() == [a, c, e, d, f, g, b]
+    tree.action(a, "lock")
+    tree.save(e, status=423, plot="不能写")
+    tree.action(e, "trash", 423)
+    tree.action(a, "unlock")
+    tree.action(a, "trash")
+    assert ids() == [g, b]
+    assert tree.client.get(tree.url, params={"focus": c}).status_code == 404
+    tree.action(a, "restore")
+    assert ids() == [a, c, e, d, f, g, b]
+
+
+def test_independent_draft(tree):
+    a = tree.add("入城")
+    n = tree.add("叩门", a)
+    tree.save(n, plot="敲三次", draft_text="门上有霜。", equipment="铜环")
+    prompt = tree.call("/" + n + "/preview", mode="revise", instruction="改动作")
+    for text in (
+        "北岸禁火",
+        "寻找旧友",
+        "入城",
+        "铜环",
+        "敲三次",
+        "门上有霜。",
+        "改动作",
+        "对话独立成段",
+    ):
+        assert text in prompt["prompt"]
+    tree.save(n, draft_text="霜从门上掉下来。")
+    record = tree.read(n)
+    vid = record["versions"][0]["id"]
+    assert (
+        tree.client.get(f"{tree.url}/{n}/versions/{vid}").json()["draft_text"]
+        == "门上有霜。"
+    )
+    assert not record["placements"]
+    with zipfile.ZipFile(
+        io.BytesIO(tree.client.get(tree.base + "/export").content)
+    ) as z:
+        assert "霜从门上掉下来。" in z.read("故事树.md").decode()

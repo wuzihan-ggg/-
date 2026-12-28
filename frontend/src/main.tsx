@@ -1,10 +1,12 @@
 import { Studio } from "./Studio";
 import { Offline } from "./Notes";
 import { ModelSettings } from "./ModelSettings";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
+  Network,
+  Settings2,
   Feather,
   Plus,
   RotateCcw,
@@ -15,12 +17,10 @@ import {
 } from "lucide-react";
 import "./style.css";
 
-type Book = {
-  id: string;
-  title: string;
-  updated_at: string;
-  style_guide: string;
-};
+import { Outline, type Book } from "./Outline";
+import { StoryTree } from "./StoryTree";
+import "./tree.css";
+type Page = "style" | "outline" | "tree" | "models";
 type Template = { names: string[]; sections: string[] };
 const hints = [
   "视角、节奏与移动端排版",
@@ -53,6 +53,13 @@ function Logo() {
   );
 }
 function App() {
+  const [page, go] = useState<Page>("style");
+  const [editing, setEditing] = useState(false),
+    [working, setWorking] = useState(false);
+  const guard = useCallback((dirty: boolean, busy: boolean) => {
+    setEditing(dirty);
+    setWorking(busy);
+  }, []);
   const [studio, show] = useState(false),
     [offline, setOffline] = useState(false);
   const [route, setRoute] = useState({
@@ -115,6 +122,7 @@ function App() {
       T(t);
       B(list);
       select(list[0], t);
+      if (list.length) go("tree");
     }
     L(true);
   }
@@ -122,14 +130,14 @@ function App() {
     void run(() => load());
   }, []);
   useEffect(() => {
-    if (!auth || !dirty) return;
+    if (!auth || !(dirty || editing || working)) return;
     function leave(e: BeforeUnloadEvent) {
       e.preventDefault();
       e.returnValue = true;
     }
     window.addEventListener("beforeunload", leave);
     return () => window.removeEventListener("beforeunload", leave);
-  }, [auth, dirty]);
+  }, [auth, dirty, editing, working]);
   if (offline) return <Offline />;
   if (studio && book)
     return <Studio key={book.id} book={book} close={() => show(false)} />;
@@ -168,7 +176,24 @@ function App() {
     reset();
   }
   function switchBook(b?: Book) {
-    if (!dirty || confirm("放弃未保存的修改？")) select(b);
+    if (!leave()) return;
+    select(b);
+    go(b ? "tree" : "style");
+  }
+  function leave() {
+    if (working || busy) return false;
+    if ((dirty || editing) && !confirm("放弃未保存的修改或候选稿？"))
+      return false;
+    guard(false, false);
+    if (dirty) select(book);
+    return true;
+  }
+  function changePage(next: Page) {
+    if (page !== next && leave()) go(next);
+  }
+  function savedOutline(b: Book) {
+    B([b, ...books.filter((x) => x.id !== b.id)]);
+    select(b);
   }
   async function save() {
     const b = await api(
@@ -202,21 +227,62 @@ function App() {
   }
   return (
     <fieldset disabled={busy}>
-      <header>
+      <header className="bookBar">
         <Logo />
+        <nav aria-label="作品工作台">
+          <button
+            aria-pressed={page === "outline"}
+            disabled={!book || working}
+            onClick={() => changePage("outline")}
+          >
+            <BookOpen size={17} />
+            大纲
+          </button>
+          <button
+            aria-pressed={page === "tree"}
+            disabled={!book || working}
+            onClick={() => changePage("tree")}
+          >
+            <Network size={17} />
+            故事树
+          </button>
+          <button
+            aria-pressed={page === "style"}
+            disabled={working}
+            onClick={() => changePage("style")}
+          >
+            <PenLine size={17} />
+            文风
+          </button>
+          <button
+            aria-pressed={page === "models"}
+            disabled={working}
+            onClick={() => changePage("models")}
+          >
+            <Settings2 size={17} />
+            模型设置
+          </button>
+        </nav>
         {book && (
           <button
-            className="primary"
-            disabled={dirty}
-            onClick={() => show(true)}
+            className="primary chaptersLink"
+            disabled={working}
+            title="卷章与场景工作台"
+            onClick={() => {
+              if (leave()) {
+                go("style");
+                show(true);
+              }
+            }}
           >
             进入创作
+            <ArrowRight size={15} />
           </button>
         )}
-        <ModelSettings api={api} onSave={reset} />
         <div className="flex gap-3 items-center">
           <select
             aria-label="选择作品"
+            disabled={working}
             value={book?.id || ""}
             onChange={(e) =>
               switchBook(books.find((x) => x.id === e.target.value))
@@ -229,155 +295,175 @@ function App() {
               </option>
             ))}
           </select>
-          <button onClick={() => switchBook()}>
+          <button disabled={working} onClick={() => switchBook()}>
             <Plus size={16} />
             建书
           </button>
         </div>
       </header>
-      <main className="desk">
-        <div className="flex items-center gap-2 text-sm text-teal-800">
-          <BookOpen size={17} /> 作品设定　/　文风
-        </div>
-        <h1>文风设定</h1>
-        <p>为每本书单独设定写作规则。保存后，扩写与重写试稿将使用最新文风。</p>
-        <label className="title">
-          书名
-          <input
-            value={title}
-            maxLength={200}
-            placeholder="输入作品名称"
-            onChange={(e) => {
-              H(e.target.value);
-              reset();
-            }}
-          />
-        </label>
-        <div className="layout">
-          <nav>
-            {tpl.names.map((name, i) => (
-              <button key={name} aria-pressed={tab === i} onClick={() => A(i)}>
-                <span>0{i + 1}</span>
-                {name}
-                {parts[i] !== tpl.sections[i] && <PenLine size={13} />}
-              </button>
-            ))}
-          </nav>
-          <article>
-            <div className="flex justify-between gap-2 items-start">
-              <div>
-                <h2>{tpl.names[tab]}</h2>
-                <p>{hints[tab]}</p>
-              </div>
-              <button
-                className="restore"
-                disabled={parts[tab] === tpl.sections[tab]}
-                onClick={() =>
-                  confirm("将本段恢复为初始模板？保存后生效。") &&
-                  change(tpl.sections[tab])
-                }
-              >
-                <RotateCcw size={14} />
-                恢复本段
-              </button>
-            </div>
-            <textarea
-              key={tab}
-              aria-label={tpl.names[tab]}
-              value={parts[tab]}
-              onChange={(e) => change(e.target.value)}
+      {page === "models" ? (
+        <ModelSettings guard={guard} api={api} onSave={reset} />
+      ) : book && page === "outline" ? (
+        <Outline
+          key={book.id}
+          book={book}
+          guard={guard}
+          onSave={savedOutline}
+          openTree={() => changePage("tree")}
+        />
+      ) : book && page === "tree" ? (
+        <StoryTree key={book.id} book={book} guard={guard} />
+      ) : (
+        <main className="desk">
+          <div className="flex items-center gap-2 text-sm text-teal-800">
+            <BookOpen size={17} /> 作品设定　/　文风
+          </div>
+          <h1>文风设定</h1>
+          <p>
+            为每本书单独设定写作规则。保存后，扩写与重写试稿将使用最新文风。
+          </p>
+          <label className="title">
+            书名
+            <input
+              value={title}
+              maxLength={200}
+              placeholder="输入作品名称"
+              onChange={(e) => {
+                H(e.target.value);
+                reset();
+              }}
             />
-            <footer>
-              <small>{Array.from(parts[tab]).length} 字 · 留空即停用</small>
-              <button onClick={() => A((tab + 1) % 6)}>
-                {tab === 5 ? "回到首段" : "下一段"}
-                <ArrowRight size={15} />
-              </button>
-            </footer>
-          </article>
-        </div>
-        <details>
-          <summary>文风试写　·　预览模型输入</summary>
-          {dirty || !book ? (
-            <p>请先保存本书文风。</p>
-          ) : (
-            <>
-              <select
-                value={mode}
-                onChange={(e) => {
-                  D(e.target.value);
-                  reset();
-                }}
-              >
-                <option value="expand">场景扩写</option>
-                <option value="rewrite">段落重写</option>
-              </select>
+          </label>
+          <div className="layout">
+            <nav>
+              {tpl.names.map((name, i) => (
+                <button
+                  key={name}
+                  aria-pressed={tab === i}
+                  onClick={() => A(i)}
+                >
+                  <span>0{i + 1}</span>
+                  {name}
+                  {parts[i] !== tpl.sections[i] && <PenLine size={13} />}
+                </button>
+              ))}
+            </nav>
+            <article>
+              <div className="flex justify-between gap-2 items-start">
+                <div>
+                  <h2>{tpl.names[tab]}</h2>
+                  <p>{hints[tab]}</p>
+                </div>
+                <button
+                  className="restore"
+                  disabled={parts[tab] === tpl.sections[tab]}
+                  onClick={() =>
+                    confirm("将本段恢复为初始模板？保存后生效。") &&
+                    change(tpl.sections[tab])
+                  }
+                >
+                  <RotateCcw size={14} />
+                  恢复本段
+                </button>
+              </div>
               <textarea
-                className="material"
-                maxLength={6000}
-                value={material}
-                onChange={(e) => {
-                  I(e.target.value);
-                  reset();
-                }}
-                placeholder={
-                  mode === "expand"
-                    ? "输入试写细纲，可注明视角、口癖和最后一个节拍"
-                    : "粘贴待重写的自然段"
-                }
+                key={tab}
+                aria-label={tpl.names[tab]}
+                value={parts[tab]}
+                onChange={(e) => change(e.target.value)}
               />
-              <button
-                disabled={!material.trim()}
-                onClick={() => run(() => trial())}
-              >
-                <Eye size={16} />
-                预览提示词
-              </button>
-              {prompt && (
-                <>
-                  <p>
-                    正文模型 · {route.model} · {route.gateway}
-                  </p>
-                  <pre>{prompt}</pre>
-                  <p>
-                    确认后将向已配置的模型发送以上全文，可能产生费用。试稿不会写入正文。
-                  </p>
-                  <button
-                    className="primary"
-                    onClick={() => run(() => trial(true))}
-                  >
-                    {candidate ? "换一版" : "确认试写"}
-                  </button>
-                </>
-              )}
-              {candidate && (
-                <>
-                  <h2>候选稿</h2>
-                  {mode === "rewrite" && <del>{material}</del>}
-                  <pre className="candidate">{candidate}</pre>
-                  <button onClick={() => C("")}>放弃</button>
-                </>
-              )}
-            </>
-          )}
-        </details>
-        <footer className="save">
-          <span role="status">
-            {busy
-              ? "处理中…"
-              : msg ||
-                (dirty ? "有未保存的修改" : book ? "已保存" : "新书模板")}
-          </span>
-          <button
-            disabled={!title.trim() || (!dirty && !!book)}
-            className="primary"
-            onClick={() => run(save)}
-          >
-            <Check size={17} />
-            {book ? "保存文风" : "创建作品"}
-          </button>
-        </footer>
-      </main>
+              <footer>
+                <small>{Array.from(parts[tab]).length} 字 · 留空即停用</small>
+                <button onClick={() => A((tab + 1) % 6)}>
+                  {tab === 5 ? "回到首段" : "下一段"}
+                  <ArrowRight size={15} />
+                </button>
+              </footer>
+            </article>
+          </div>
+          <details>
+            <summary>文风试写　·　预览模型输入</summary>
+            {dirty || !book ? (
+              <p>请先保存本书文风。</p>
+            ) : (
+              <>
+                <select
+                  value={mode}
+                  onChange={(e) => {
+                    D(e.target.value);
+                    reset();
+                  }}
+                >
+                  <option value="expand">场景扩写</option>
+                  <option value="rewrite">段落重写</option>
+                </select>
+                <textarea
+                  className="material"
+                  maxLength={6000}
+                  value={material}
+                  onChange={(e) => {
+                    I(e.target.value);
+                    reset();
+                  }}
+                  placeholder={
+                    mode === "expand"
+                      ? "输入试写细纲，可注明视角、口癖和最后一个节拍"
+                      : "粘贴待重写的自然段"
+                  }
+                />
+                <button
+                  disabled={!material.trim()}
+                  onClick={() => run(() => trial())}
+                >
+                  <Eye size={16} />
+                  预览提示词
+                </button>
+                {prompt && (
+                  <>
+                    <p>
+                      正文模型 · {route.model} · {route.gateway}
+                    </p>
+                    <pre>{prompt}</pre>
+                    <p>
+                      确认后将向已配置的模型发送以上全文，可能产生费用。试稿不会写入正文。
+                    </p>
+                    <button
+                      className="primary"
+                      onClick={() => run(() => trial(true))}
+                    >
+                      {candidate ? "换一版" : "确认试写"}
+                    </button>
+                  </>
+                )}
+                {candidate && (
+                  <>
+                    <h2>候选稿</h2>
+                    {mode === "rewrite" && <del>{material}</del>}
+                    <pre className="candidate">{candidate}</pre>
+                    <button onClick={() => C("")}>放弃</button>
+                  </>
+                )}
+              </>
+            )}
+          </details>
+          <footer className="save">
+            <span role="status">
+              {busy
+                ? "处理中…"
+                : msg ||
+                  (dirty ? "有未保存的修改" : book ? "已保存" : "新书模板")}
+            </span>
+            <button
+              disabled={!title.trim() || (!dirty && !!book)}
+              className="primary"
+              onClick={() => run(save)}
+            >
+              <Check size={17} />
+              {book ? "保存文风" : "创建作品"}
+            </button>
+          </footer>
+        </main>
+      )}
     </fieldset>
   );
 }
