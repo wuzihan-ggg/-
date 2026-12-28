@@ -21,13 +21,20 @@ def backup(db, path: Path, prefix=""):
 
 
 def install(db, path: Path, existing: set[str]):
-    if TABLES <= existing:
-        return
-    if TABLES & existing:
+    create = not TABLES <= existing
+    if create and TABLES & existing:
         raise RuntimeError("故事树存储不完整，请检查迁移前备份")
-    if existing:
+    if create and existing:
         backup(db, path, "before-story-tree-")
-    ddl = Path(__file__).with_name("story_tree.sql").read_text("utf8")
     with db:
-        db.executescript("BEGIN IMMEDIATE;\n" + ddl)
-        db.execute("INSERT INTO story_trees(project_id) SELECT id FROM projects")
+        if create:
+            ddl = Path(__file__).with_name("story_tree.sql").read_text("utf8")
+            db.executescript("BEGIN IMMEDIATE;\n" + ddl)
+        # Earlier versions can still add projects without a story tree.
+        # Seed only missing entries, preserving all outlines and edit revisions.
+        db.execute("""
+            INSERT INTO story_trees(project_id)
+            SELECT id FROM projects p WHERE NOT EXISTS (
+              SELECT 1 FROM story_trees t WHERE t.project_id=p.id
+            )
+        """)
