@@ -14,8 +14,15 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .api import studio
 from .services import llm_router
-from .services.context_compiler import DEFAULT, SECTIONS, Guide, read_guide, trial_prompt
+from .services.context_compiler import (
+    DEFAULT,
+    SECTIONS,
+    Guide,
+    read_guide,
+    trial_prompt,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,6 +34,9 @@ class Login(BaseModel):
 class Book(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     style_guide: str
+    genre: str | None = None
+    logline: str | None = None
+    world_rules: str | None = None
 
 
 class Edit(Book):
@@ -49,7 +59,9 @@ def create_app(root=ROOT):
     env = dotenv_values(root / ".env", interpolate=False)
     secret, pin = env.get("JWT_SECRET"), env.get("LOCAL_ACCESS_PIN")
     if not pin or not secret or len(secret) < 32:
-        raise RuntimeError("请在 .env 设置 LOCAL_ACCESS_PIN 与至少 32 字符的 JWT_SECRET")
+        raise RuntimeError(
+            "请在 .env 设置 LOCAL_ACCESS_PIN 与至少 32 字符的 JWT_SECRET"
+        )
     path = root / "data/novel.db"
     path.parent.mkdir(exist_ok=True)
 
@@ -62,8 +74,12 @@ def create_app(root=ROOT):
         return db
 
     with closing(connect()) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='projects'").fetchone():
-            db.executescript(Path(__file__).with_name("db").joinpath("schema.sql").read_text("utf8"))
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='projects'"
+        ).fetchone():
+            db.executescript(
+                Path(__file__).with_name("db").joinpath("schema.sql").read_text("utf8")
+            )
         db.execute("CREATE VIRTUAL TABLE temp.probe USING fts5(body)")
         llm_router.initialize(db, env)
 
@@ -89,8 +105,13 @@ def create_app(root=ROOT):
             raise HTTPException(401, "口令不正确")
         failures.clear()
         token = jwt.encode({"exp": int(time.time()) + 43200}, secret, algorithm="HS256")
-        response.set_cookie("session", token, httponly=True, samesite="strict",
-                            secure=request.url.scheme == "https")
+        response.set_cookie(
+            "session",
+            token,
+            httponly=True,
+            samesite="strict",
+            secure=request.url.scheme == "https",
+        )
         return {"ok": True}
 
     def auth(request: Request):
@@ -104,7 +125,9 @@ def create_app(root=ROOT):
     llm_router.register(api, connect, env)
 
     def find(db, pid):
-        row = db.execute("SELECT * FROM projects WHERE id=? AND deleted_at IS NULL", (pid,)).fetchone()
+        row = db.execute(
+            "SELECT * FROM projects WHERE id=? AND deleted_at IS NULL", (pid,)
+        ).fetchone()
         if not row:
             raise HTTPException(404, "作品不存在")
         return dict(row)
@@ -112,10 +135,16 @@ def create_app(root=ROOT):
     @api.get("/projects")
     def projects():
         with closing(connect()) as db:
-            books = [dict(r) for r in db.execute(
-                "SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC")]
+            books = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC"
+                )
+            ]
             for book in books:
-                book["style_guide"] = Guide(sections=read_guide(book["style_guide"])).model_dump_json()
+                book["style_guide"] = Guide(
+                    sections=read_guide(book["style_guide"])
+                ).model_dump_json()
             return books
 
     @api.get("/style-template")
@@ -135,16 +164,37 @@ def create_app(root=ROOT):
     def create(book: Book):
         pid = str(uuid4())
         with closing(connect()) as db, db:
-            db.execute("INSERT INTO projects(id,title,style_guide,updated_at) VALUES(?,?,?,?)",
-                       (pid, book.title.strip(), validate(book), now()))
+            db.execute(
+                "INSERT INTO projects(id,title,style_guide,updated_at,genre,logline,world_rules) VALUES(?,?,?,?,?,?,?)",
+                (
+                    pid,
+                    book.title.strip(),
+                    validate(book),
+                    now(),
+                    book.genre,
+                    book.logline,
+                    book.world_rules,
+                ),
+            )
             return find(db, pid)
 
     @api.patch("/projects/{pid}")
     def update(pid: str, book: Edit):
         with closing(connect()) as db, db:
-            changed = db.execute("""UPDATE projects SET title=?, style_guide=?, updated_at=?
+            changed = db.execute(
+                """UPDATE projects SET title=?, style_guide=?, updated_at=?,genre=coalesce(?,genre),logline=coalesce(?,logline),world_rules=coalesce(?,world_rules)
                 WHERE id=? AND updated_at=? AND deleted_at IS NULL""",
-                                 (book.title.strip(), validate(book), now(), pid, book.base_updated_at))
+                (
+                    book.title.strip(),
+                    validate(book),
+                    now(),
+                    book.genre,
+                    book.logline,
+                    book.world_rules,
+                    pid,
+                    book.base_updated_at,
+                ),
+            )
             if not changed.rowcount:
                 raise HTTPException(409, "作品已变更，请复制修改后刷新核对")
             return find(db, pid)
@@ -153,22 +203,55 @@ def create_app(root=ROOT):
     async def trial(pid: str, data: Trial):
         with closing(connect()) as db:
             book = find(db, pid)
-            route = db.execute("SELECT * FROM model_routes WHERE slot='drafting'").fetchone()
+            route = db.execute(
+                "SELECT * FROM model_routes WHERE slot='drafting'"
+            ).fetchone()
         prompt = trial_prompt(read_guide(book["style_guide"]), data.mode, data.material)
-        if book["updated_at"] != data.base_updated_at or data.confirmed_prompt not in (None, prompt):
+        if book["updated_at"] != data.base_updated_at or data.confirmed_prompt not in (
+            None,
+            prompt,
+        ):
             raise HTTPException(409, "文风或素材已变更，请重新预览")
         if data.confirmed_prompt is None:
-            return {"prompt": prompt, "model": route["model_name"], "gateway": route["base_url"],
-                    "route_version": route["updated_at"]}
+            return {
+                "prompt": prompt,
+                "model": route["model_name"],
+                "gateway": route["base_url"],
+                "route_version": route["updated_at"],
+            }
         if data.route_version != route["updated_at"]:
             raise HTTPException(409, "模型配置已变更，请重新预览")
         output = await llm_router.complete(route, env, prompt)
         with closing(connect()) as db, db:
-            db.execute("""INSERT INTO ai_generation_logs
+            db.execute(
+                """INSERT INTO ai_generation_logs
                 (id,project_id,slot,model_name,compiled_prompt,output_text)
-                VALUES(?,?,'drafting',?,?,?)""", (str(uuid4()), pid, route["model_name"], prompt, output))
+                VALUES(?,?,'drafting',?,?,?)""",
+                (str(uuid4()), pid, route["model_name"], prompt, output),
+            )
         return {"candidate": output}
 
+    @app.get("/api/health", status_code=204)
+    def health():
+        return Response(status_code=204)
+
+    studio.register(api, connect, path, env)
     app.include_router(api)
-    app.mount("/", StaticFiles(directory=root / "frontend/dist", html=True, check_dir=False))
+
+    @app.middleware("http")
+    async def fallback(request: Request, call_next):
+        if request.url.path.startswith("/api/") and request.method == "GET":
+            return await call_next(request)
+        if (
+            request.method == "GET"
+            and "text/html" in request.headers.get("accept", "")
+            and "." not in request.url.path
+            and not request.url.path.startswith("/api")
+        ):
+            request.scope["path"] = "/"
+        return await call_next(request)
+
+    app.mount(
+        "/", StaticFiles(directory=root / "frontend/dist", html=True, check_dir=False)
+    )
     return app

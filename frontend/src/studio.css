@@ -1,0 +1,172 @@
+.studio .workspace {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 380px;
+  max-width: 1800px;
+  margin: auto;
+}
+.studio .small {
+  grid-template-columns: 90px minmax(0, 1fr) 380px;
+}
+.studio :is(aside, main, section) {
+  min-width: 0;
+  padding: 16px;
+}
+.studio main {
+  background: #fffefa;
+  border-radius: 18px;
+}
+.studio .row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.studio :is(input, select, textarea) {
+  padding: 8px;
+  max-width: 100%;
+  margin: 4px 0;
+}
+.studio label {
+  display: block;
+  color: #52615d;
+  font-size: 14px;
+}
+.studio label :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  display: block;
+}
+.studio input[type="checkbox"] {
+  accent-color: #176458;
+  margin-right: 6px;
+}
+.studio .row input:not([type="checkbox"]) {
+  width: 100px;
+  flex: 1;
+}
+.studio :is(details, article, form) {
+  padding: 12px;
+  margin: 10px 0;
+  max-width: 100%;
+  width: auto;
+  overflow-wrap: anywhere;
+}
+.studio form {
+  border: 0;
+  padding: 0;
+}
+.studio form button {
+  width: auto;
+}
+.studio textarea {
+  height: 150px;
+}
+.studio form textarea {
+  height: 68px;
+}
+.studio .manuscript {
+  height: 55vh;
+  line-height: 2.1;
+  font: 18px/2.1 serif;
+  padding: 22px;
+}
+.studio button {
+  white-space: normal;
+  font-size: 14px;
+  padding: 8px;
+}
+.studio button[aria-pressed="true"] {
+  background: #deebe3;
+  color: #105043;
+  font-weight: 700;
+}
+.studio .tabs {
+  justify-content: space-around;
+  border-bottom: 1px solid #e2e3d9;
+  padding-bottom: 10px;
+}
+.studio .tabs button {
+  font-size: 16px;
+  padding: 9px 12px;
+}
+.studio .fab {
+  position: fixed;
+  bottom: 85px;
+  right: 20px;
+  border-radius: 50%;
+  padding: 15px;
+  box-shadow: 0 5px 18px #16423330;
+}
+.studio .shade {
+  position: fixed;
+  inset: 0;
+  background: #132a2480;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  z-index: 5;
+}
+.studio .shade > article {
+  width: min(540px, 95vw);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 22px;
+}
+.studio .notice {
+  position: sticky;
+  top: 0;
+  background: #fff3d9;
+  color: #874312;
+  text-align: center;
+  z-index: 3;
+}
+.studio :is(h2, h3) {
+  margin: 12px 0;
+}
+.studio .off {
+  color: #a95012;
+}
+.studio .para {
+  font: 18px/2 serif;
+}
+.studio .consistency_warning {
+  border-left: 4px solid #ce4c44;
+}
+.studio .chapter_summary {
+  border-left: 4px solid #edba42;
+}
+.studio .char_state {
+  border-left: 4px solid #589dc6;
+}
+.studio .relationship {
+  border-left: 4px solid #8a65bb;
+}
+.studio .foreshadowing_update {
+  border-left: 4px solid #499975;
+}
+@media (max-width: 1023px) {
+  .studio .workspace {
+    display: block;
+    padding-bottom: 100px;
+  }
+  .studio .tabs {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+    background: white;
+    z-index: 2;
+  }
+  .studio .workspace > aside:first-child {
+    max-height: 29vh;
+    overflow: auto;
+  }
+  .studio header {
+    flex-wrap: wrap;
+  }
+  .studio .shade {
+    align-items: end;
+  }
+}

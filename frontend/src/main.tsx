@@ -1,3 +1,5 @@
+import { Studio } from "./Studio";
+import { Offline } from "./Notes";
 import { ModelSettings } from "./ModelSettings";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -51,6 +53,8 @@ function Logo() {
   );
 }
 function App() {
+  const [studio, show] = useState(false),
+    [offline, setOffline] = useState(false);
   const [route, setRoute] = useState({
     model: "",
     gateway: "",
@@ -126,6 +130,9 @@ function App() {
     window.addEventListener("beforeunload", leave);
     return () => window.removeEventListener("beforeunload", leave);
   }, [auth, dirty]);
+  if (offline) return <Offline />;
+  if (studio && book)
+    return <Studio key={book.id} book={book} close={() => show(false)} />;
   if (!auth || !tpl)
     return (
       <main className="login">
@@ -137,6 +144,9 @@ function App() {
         >
           <Logo />
           <h1>打开写作台</h1>
+          <button type="button" onClick={() => setOffline(true)}>
+            打开个人设备离线副本
+          </button>
           <p>输入本机访问口令，管理作品与文风。</p>
           <input
             type="password"
@@ -194,6 +204,15 @@ function App() {
     <fieldset disabled={busy}>
       <header>
         <Logo />
+        {book && (
+          <button
+            className="primary"
+            disabled={dirty}
+            onClick={() => show(true)}
+          >
+            进入创作
+          </button>
+        )}
         <ModelSettings api={api} onSave={reset} />
         <div className="flex gap-3 items-center">
           <select

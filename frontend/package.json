@@ -7,17 +7,19 @@
     "dev": "vite"
   },
   "dependencies": {
+    "dexie": "^4.4.7",
+    "lucide-react": "^0.540.0",
     "react": "^19",
     "react-dom": "^19",
-    "lucide-react": "^0.540.0",
+    "vite-plugin-pwa": "^2.0.0",
     "zustand": "^5"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "typescript": "^5",
-    "vite": "^7",
     "tailwindcss": "^4",
-    "@tailwindcss/vite": "^4"
+    "typescript": "^5",
+    "vite": "^7"
   }
 }
