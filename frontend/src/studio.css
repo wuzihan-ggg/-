@@ -170,3 +170,55 @@
     align-items: end;
   }
 }
+.studio .laneScroll {
+  overflow: auto;
+  margin-top: 18px;
+  max-height: 64vh;
+}
+.studio .shade > article:has(.laneScroll) {
+  width: 93vw;
+}
+.laneScroll :is(td, th) {
+  border: 1px solid #d8dfd5;
+  min-width: 145px;
+  padding: 8px;
+}
+.laneScroll th {
+  background: #f6f5ef;
+}
+.laneScroll th:first-child {
+  position: sticky;
+  left: 0;
+}
+.laneScroll button {
+  background: #edf4ef;
+  margin: 5px 0;
+}
+@media (min-width: 1024px) {
+  .studio .workspace {
+    grid-template-columns: 260px minmax(310px, 1fr) auto;
+  }
+  .studio .workspace.small {
+    grid-template-columns: 90px minmax(310px, 1fr) auto;
+  }
+  .studio .workspace > aside:last-child {
+    width: 380px;
+    min-width: 274px;
+    max-width: calc(100vw - 600px);
+    resize: horizontal;
+    overflow: auto;
+    direction: rtl;
+  }
+  .studio .workspace > aside:last-child > * {
+    direction: ltr;
+  }
+  .studio .workspace > aside:first-child {
+    max-height: 90vh;
+    overflow: auto;
+    position: sticky;
+    top: 0;
+  }
+}
+.studio .workspace article {
+  content-visibility: auto;
+}

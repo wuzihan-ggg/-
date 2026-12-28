@@ -1,3 +1,4 @@
+import { Lanes, Relationships } from "./Views";
 import { useState, useEffect, useRef } from "react";
 import { create } from "zustand";
 import { api, local, spark, sync, Row } from "./db/localDb";
@@ -39,7 +40,7 @@ const forms: Record<string, string> = {
 const options: Record<string, string[]> = {
   role_tier: ["protagonist", "main", "supporting", "minor"],
   plot_type: ["main", "sub", "hidden", "character_arc"],
-  life_status: ["alive", "injured", "missing", "dead", "sealed"],
+  life_status: ["", "alive", "injured", "missing", "dead", "sealed"],
   is_bidirectional: ["0", "1"],
 };
 const types: Record<string, string> = {
@@ -64,6 +65,8 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
   const p = book.id,
     base = "projects/" + p + "/";
   const { tab, pick } = useView();
+  const [pool, poolSet] = useState<Row[]>([]);
+  const [keyword, setKeyword] = useState("");
   const [all, B] = useState<Record<string, Row[]>>({}),
     [c, C] = useState<Row>(),
     [s, S] = useState<Row>(),
@@ -140,6 +143,12 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
           ),
         )
       : [undefined, [], {}, []];
+    poolSet(
+      (await api("sparks?project_id=" + p)).filter(
+        (x: Row) =>
+          x.promoted_entity_id === i && x.promoted_entity_type === "chapters",
+      ),
+    );
     B(result);
     C(chapter);
     F(parts);
@@ -250,6 +259,16 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
       base_updated_at: a.updated_at,
     };
     for (const k of Object.keys(types)) if (body[k] === "") body[k] = null;
+    if (t === "character_state_logs") {
+      for (const k of [
+        "life_status",
+        "power_level",
+        "condition_note",
+        "affiliation",
+        "location_id",
+      ])
+        if (!body[k]) delete body[k];
+    }
     if (t === "projects") {
       body.title = book.title;
       body.style_guide = book.style_guide;
@@ -321,6 +340,11 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
     });
     await load(c?.id, s?.id);
   }
+  const volumeChapters = new Map<string, Array<[Row, number]>>();
+  list("chapters").forEach((a, i) => {
+    if (!volumeChapters.has(a.volume_id)) volumeChapters.set(a.volume_id, []);
+    volumeChapters.get(a.volume_id)!.push([a, i]);
+  });
   const tree = (
     <>
       <div className="row">
@@ -364,38 +388,31 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
               ＋ 章
             </button>
           </div>
-          {list("chapters").map(
-            (a, i) =>
-              a.volume_id === v.id && (
-                <div
-                  key={a.id}
-                  className="row"
-                  draggable
-                  onDragStart={(e) =>
-                    e.dataTransfer.setData("chapter", String(i))
-                  }
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    const v = e.dataTransfer.getData("chapter");
-                    if (v) run(() => move("chapters", Number(v), i));
-                  }}
-                >
-                  <button
-                    aria-pressed={a.id === c?.id}
-                    onClick={() => go(a.id)}
-                  >
-                    {a.is_locked ? "🔒" : "·"} {a.chapter_order} {a.title}　
-                    {a.word_count} 字
-                  </button>
-                  <button onClick={() => run(() => move("chapters", i, i - 1))}>
-                    ↑
-                  </button>
-                  <button onClick={() => run(() => move("chapters", i, i + 1))}>
-                    ↓
-                  </button>
-                </div>
-              ),
-          )}
+          {volumeChapters.get(v.id)?.map(([a, i]) => (
+            <div
+              key={a.id}
+              className="row"
+              style={{ contentVisibility: "auto" }}
+              draggable
+              onDragStart={(e) => e.dataTransfer.setData("chapter", String(i))}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                const v = e.dataTransfer.getData("chapter");
+                if (v) run(() => move("chapters", Number(v), i));
+              }}
+            >
+              <button aria-pressed={a.id === c?.id} onClick={() => go(a.id)}>
+                {a.is_locked ? "🔒" : "·"} {a.chapter_order} {a.title}　
+                {a.word_count} 字
+              </button>
+              <button onClick={() => run(() => move("chapters", i, i - 1))}>
+                ↑
+              </button>
+              <button onClick={() => run(() => move("chapters", i, i + 1))}>
+                ↓
+              </button>
+            </div>
+          ))}
         </details>
       ))}
     </>
@@ -569,7 +586,9 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                               ? ["present", "mentioned_only"]
                               : ["plant", "advance", "resolve"]
                             ).map((x) => (
-                              <option key={x}>{x}</option>
+                              <option key={x} value={x}>
+                                {x || "维持原状态"}
+                              </option>
                             ))}
                           </select>
                           <input
@@ -619,23 +638,51 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
           {s.characters.length >= 2 && (
             <details>
               <summary>本场两两关系简报</summary>
-              <pre>
-                {JSON.stringify(
-                  snap.relationships.filter((x: Row) =>
-                    [x.source_char_id, x.target_char_id].every((id) =>
-                      s.characters.some(
-                        (b: Row) =>
-                          b.character_id === id &&
-                          b.presence_type === "present",
-                      ),
+              <Relationships
+                people={list("characters")}
+                rows={snap.relationships.filter((x: Row) =>
+                  [x.source_char_id, x.target_char_id].every((id) =>
+                    s.characters.some(
+                      (b: Row) =>
+                        b.character_id === id && b.presence_type === "present",
                     ),
                   ),
-                  null,
-                  2,
                 )}
-              </pre>
+              />
             </details>
           )}
+          <details>
+            <summary>本章灵感备选 · {pool.length}</summary>
+            <button
+              onClick={() =>
+                run(async () =>
+                  poolSet(
+                    (await api("sparks?project_id=" + p)).filter(
+                      (x: Row) =>
+                        x.promoted_entity_id === c.id &&
+                        x.promoted_entity_type === "chapters",
+                    ),
+                  ),
+                )
+              }
+            >
+              刷新备选
+            </button>
+            {pool.map((n) => (
+              <button
+                key={n.id}
+                draggable
+                onDragStart={(e) =>
+                  e.dataTransfer.setData("text/plain", n.content)
+                }
+                onClick={() =>
+                  change("beat_sheet", s.beat_sheet + "\n" + n.content)
+                }
+              >
+                插入 · {n.content}
+              </button>
+            ))}
+          </details>
           <h3>场景细纲</h3>
           <textarea
             placeholder="从矛盾开始，写下最后一个节拍…"
@@ -1044,21 +1091,28 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
           </button>
         ))}
       </div>
+      <input
+        placeholder="查找设定或别名"
+        value={keyword}
+        onChange={(e) => setKeyword(e.target.value)}
+      />
       {["characters", "locations", "foreshadowings", "plotlines"].map((t) => (
         <section key={t}>
           <div className="row">
             <h2>{labels[t]}</h2>
             <button onClick={() => edit(t)}>＋ 新增{labels[t]}</button>
           </div>
-          {list(t).map((a) => (
-            <details key={a.id}>
-              <summary>
-                {name(a)} {a.is_locked ? "· 锁定" : ""}
-              </summary>
-              {tools(t, a)}
-              <pre>{JSON.stringify(a, null, 2)}</pre>
-            </details>
-          ))}
+          {list(t)
+            .filter((a) => !keyword || JSON.stringify(a).includes(keyword))
+            .map((a) => (
+              <details key={a.id}>
+                <summary>
+                  {name(a)} {a.is_locked ? "· 锁定" : ""}
+                </summary>
+                {tools(t, a)}
+                <pre>{JSON.stringify(a, null, 2)}</pre>
+              </details>
+            ))}
         </section>
       ))}
       <details>
@@ -1230,7 +1284,7 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                 aria-pressed={tab === t}
                 onClick={() => {
                   if (t !== tab && safe()) {
-                    if (dirty) go(c?.id || "");
+                    if (dirty) run(() => load(c?.id, s?.id));
                     pick(t);
                   }
                 }}
@@ -1287,6 +1341,33 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
               }}
             />
             <button onClick={() => V(snap)}>查看本章快照</button>
+          </details>
+          <details>
+            <summary>全书与分卷摘要草案</summary>
+            <p>仅使用截至当前章的已确认摘要。结果供核对，不自动入库。</p>
+            {c &&
+              ["本卷", "全书"].map((scope, i) => (
+                <button
+                  key={scope}
+                  disabled={!online}
+                  onClick={() =>
+                    run(async () => {
+                      if (
+                        confirm(
+                          "将范围内已确认摘要分组发送至摘要模型，可能产生多次调用费用。确认？",
+                        )
+                      ) {
+                        const r = await api(base + "digest/" + c.id, {
+                          scope: i ? "book" : "volume",
+                        });
+                        V({ 建议: r.text });
+                      }
+                    })
+                  }
+                >
+                  整理{scope}摘要
+                </button>
+              ))}
           </details>
           <details>
             <summary>AI 副驾驶</summary>
@@ -1350,7 +1431,38 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                 }}
               />
             )}
-            {view && <pre>{JSON.stringify(view, null, 2)}</pre>}
+            {view &&
+              (view.泳道 ? (
+                <Lanes
+                  rows={view.泳道}
+                  go={(id) => {
+                    V(undefined);
+                    go(id);
+                  }}
+                />
+              ) : view.关系 ? (
+                <>
+                  <h2>{view.章节} · 开场</h2>
+                  <Relationships rows={view.关系} people={list("characters")} />
+                </>
+              ) : view.建议 ? (
+                <>
+                  <pre>{view.建议}</pre>
+                  <button
+                    onClick={() =>
+                      run(async () => {
+                        await local.queue.put(spark(p, view.建议, ["构思"]));
+                        V(undefined);
+                        await ping();
+                      })
+                    }
+                  >
+                    另存为灵感
+                  </button>
+                </>
+              ) : (
+                <pre>{JSON.stringify(view, null, 2)}</pre>
+              ))}
             {form && (
               <form
                 onSubmit={(e) => {
@@ -1362,7 +1474,19 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                 <h2>
                   {form.a.id ? "编辑" : "新增"}
                   {labels[form.t]}
+                  {form.t === "character_state_logs"
+                    ? "人物变化"
+                    : form.t === "relationship_events"
+                      ? "关系事件"
+                      : ""}
                 </h2>
+                {form.t === "character_state_logs" && (
+                  <p>
+                    只填写有变化的内容。物品格式为{" "}
+                    {'{"add":["剑"],"remove":[]}'}，秘密使用 learned 和
+                    exposed。
+                  </p>
+                )}
                 {(forms[form.t] || "title 场景名")
                   .split(" ")
                   .map((k, i, keys) => {
@@ -1391,7 +1515,9 @@ export function Studio({ book, close }: { book: Row; close: () => void }) {
                             }
                           >
                             {opts.map((x: string) => (
-                              <option key={x}>{x}</option>
+                              <option key={x} value={x}>
+                                {x || "维持原状态"}
+                              </option>
                             ))}
                           </select>
                         ) : types[k] ? (

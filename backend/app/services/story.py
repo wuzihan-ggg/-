@@ -524,6 +524,53 @@ def register_ai(api, tx, env, one, scene, create, update, writable, scoped):
                 )
         return await stream(r, env, prompt, c["project_id"], sid, tx)
 
+    @api.post("/projects/{p}/digest/{cid}")
+    async def digest_draft(p: str, cid: str, d: dict):
+        ensure(d.get("scope") in ("volume", "book"))
+        with tx() as db:
+            chapter = scoped(db, "chapters", cid, p)
+            r = route(db, "summarizing")
+            summaries = query(
+                db,
+                """SELECT c.volume_id,c.title,c.summary FROM chapters c JOIN volumes v ON v.id=c.volume_id
+            WHERE c.project_id=? AND c.chapter_order<=? AND c.deleted_at IS NULL AND v.deleted_at IS NULL
+            AND trim(c.summary)<>'' ORDER BY c.chapter_order""",
+                p,
+                chapter["chapter_order"],
+            )
+        volumes = {}
+        for row in summaries:
+            if d["scope"] == "book" or row["volume_id"] == chapter["volume_id"]:
+                volumes.setdefault(row["volume_id"], []).append(
+                    row["title"] + " " + row["summary"]
+                )
+        ensure(volumes, "当前范围没有已确认的章节摘要")
+
+        async def reduce_notes(notes, scope):
+            while True:
+                out = []
+                for i in range(0, len(notes), 10):
+                    out.append(
+                        await complete(
+                            r,
+                            env,
+                            "仅根据以下材料，按顺序整理"
+                            + scope
+                            + "摘要草案，不补写情节。"
+                            + dump(notes[i : i + 10]),
+                        )
+                    )
+                if len(out) == 1:
+                    return out[0]
+                notes = out
+
+        drafts = [await reduce_notes(notes, "分卷") for notes in volumes.values()]
+        return {
+            "text": await reduce_notes(drafts, "全书阶段")
+            if d["scope"] == "book"
+            else drafts[0]
+        }
+
     @api.post("/projects/{p}/assist/{slot}")
     async def assist(p: str, slot: str, d: dict):
         ensure(slot in ("chat", "summarizing"))

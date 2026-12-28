@@ -396,3 +396,43 @@ def test_partial_sync(studio):
     assert r("sparks/" + note["id"])["content"] == "风声"
     r("sparks/" + note["id"], method="DELETE")
     assert r("sync/push", dict(sparks=[note]))["errors"][0]["status"] == 404
+
+
+def test_digest_is_a_draft(studio, tmp_path, monkeypatch):
+    r, b, v, c, s = studio
+    with sqlite3.connect(tmp_path / "data/novel.db") as db:
+        for a, t in zip(c, ["旧事", "当下", "未来密令"]):
+            db.execute("update chapters set summary=? where id=?", (t, a["id"]))
+    sent = []
+
+    async def fake(route, env, prompt):
+        sent.append(prompt)
+        assert route["slot"] == "summarizing"
+        return "草案"
+
+    monkeypatch.setattr(story, "complete", fake)
+    assert r(b + "digest/" + c[1]["id"], dict(scope="book"))["text"] == "草案"
+    assert len(sent) == 2 and "旧事" in sent[0] and "未来密令" not in str(sent)
+    assert r("chapters/" + c[1]["id"])["summary"] == "当下"
+
+
+def test_cross_project_and_invalid_install(studio, tmp_path):
+    r, b, v, c, s = studio
+    other = r(
+        "projects", dict(title="乙书", style_guide=json.dumps({"sections": [""] * 6}))
+    )
+    r(
+        "projects/" + other["id"] + "/chapters",
+        dict(title="错卷", volume_id=v["id"]),
+        status=422,
+    )
+    assert not r("projects/" + other["id"] + "/search?q=铜钥匙")
+    root = tmp_path / "invalid"
+    (root / "data").mkdir(parents=True)
+    (root / ".env").write_text(
+        "LOCAL_ACCESS_PIN=123456\nJWT_SECRET=" + secrets.token_hex(32)
+    )
+    with sqlite3.connect(root / "data/novel.db") as db:
+        db.execute("create table projects(id text)")
+    with pytest.raises(RuntimeError, match="缺少核心表"):
+        create_app(root)

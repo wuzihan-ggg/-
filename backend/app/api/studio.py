@@ -227,7 +227,7 @@ def register(api, connect, path, env):
             one(db, "projects", p)
             return rows(
                 db,
-                """SELECT l.name,c.chapter_order,c.title chapter,s.title scene,s.chapter_id FROM scenes s JOIN chapters c ON c.id=s.chapter_id JOIN volumes v ON v.id=c.volume_id LEFT JOIN plotlines l ON l.id=s.plotline_id AND l.deleted_at IS NULL WHERE c.project_id=? AND c.deleted_at IS NULL AND v.deleted_at IS NULL ORDER BY c.chapter_order,s.scene_order""",
+                """SELECT l.name,l.id line_id,l.color_hex,c.chapter_order,c.title chapter,s.title scene,s.chapter_id FROM scenes s JOIN chapters c ON c.id=s.chapter_id JOIN volumes v ON v.id=c.volume_id LEFT JOIN plotlines l ON l.id=s.plotline_id AND l.deleted_at IS NULL AND l.project_id=c.project_id WHERE c.project_id=? AND c.deleted_at IS NULL AND v.deleted_at IS NULL ORDER BY c.chapter_order,s.scene_order""",
                 (p,),
             )
 
