@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+/data/*.db*
+/data/backups/*
+/data/*.zip
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+.vite/
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.coverage
+*.log
