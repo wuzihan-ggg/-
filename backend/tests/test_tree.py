@@ -225,3 +225,56 @@ def test_candidate_stream_never_applies(tree, monkeypatch, finished):
     assert ("event: done" in res.text) == finished
     assert ("event: error" in res.text) != finished
     assert tree.read(n)["node"]["draft_text"] == "人工原稿"
+
+
+def create_chapter(tree, base):
+    v = tree.client.post(base + "/volumes", json=dict(title="卷一")).json()
+    return tree.client.post(
+        base + "/chapters", json=dict(volume_id=v["id"], title="初见", content="原稿。")
+    ).json()
+
+
+def test_placement_integrity_and_history(tree):
+    c = create_chapter(tree, tree.base)
+    chapter_url = "/api/chapters/" + c["id"]
+    n = tree.add("相逢")
+    put = "/" + n + "/place"
+    draft = "　　从天而降。\n\n“谁？”\n"
+    tree.save(n, draft_text=draft)
+
+    def place(chapter, status):
+        tree.call(
+            put, status, chapter_id=chapter["id"], base_updated_at=chapter["updated_at"]
+        )
+
+    foreign = create_chapter(
+        tree, "/api/projects/" + new_book(tree.client, "另一部")["id"]
+    )
+    place(foreign, 422)
+    place(dict(c, updated_at="stale"), 409)
+    tree.client.patch(chapter_url + "/lock", json=dict(is_locked=1))
+    place(c, 423)
+    tree.client.patch(chapter_url + "/lock", json=dict(is_locked=0))
+
+    def read():
+        return tree.client.get(chapter_url).json()
+
+    assert read()["content"] == c["content"] and not tree.read(n)["placements"]
+    place(read(), 200)
+    expected = c["content"] + "\n\n" + draft
+    assert read()["content"] == expected
+    assert read()["word_count"] == len("".join(expected.split()))
+    assert (
+        tree.client.get(tree.base + "/search", params={"q": "从天而降"}).json()[0]["id"]
+        == c["id"]
+    )
+    place(read(), 409)
+    assert len(tree.read(n)["placements"]) == 1
+    assert tree.read(n)["placements"][0]["current_version"] == 1
+    tree.save(n, draft_text="改写后的独立稿")
+    assert tree.read(n)["placements"][0]["current_version"] == 0
+    tree.action(n, "trash")
+    assert read()["content"] == expected
+    tree.action(n, "restore")
+    assert tree.read(n)["node"]["draft_text"] == "改写后的独立稿"
+    assert read()["content"] == expected

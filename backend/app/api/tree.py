@@ -183,10 +183,11 @@ def register(api, tx, env):
                 )
                 result["placements"] = rows(
                     db,
-                    """SELECT c.title,c.chapter_order,a.placed_at FROM story_placements a
+                    """SELECT c.id AS chapter_id,c.title,c.chapter_order,a.placed_at,
+                  a.draft_digest=? AS current_version FROM story_placements a
                   JOIN chapters c ON a.chapter_id=c.id JOIN volumes v ON c.volume_id=v.id
                   WHERE a.node_id=? AND c.deleted_at IS NULL AND v.deleted_at IS NULL ORDER BY a.placed_at DESC""",
-                    (focus,),
+                    (digest(result["node"]["draft_text"].strip()), focus),
                 )
             return result
 
@@ -295,11 +296,11 @@ def register(api, tx, env):
                 "目标章已变化，请重新选择",
                 409,
             )
-            text = item["draft_text"].strip()
-            require(text, "请先保存独立稿")
+            text = item["draft_text"]
+            require(text.strip(), "请先保存独立稿")
             added = db.execute(
                 "INSERT OR IGNORE INTO story_placements VALUES(?,?,?,?)",
-                (n, d.chapter_id, digest(text), now()),
+                (n, d.chapter_id, digest(text.strip()), now()),
             )
             require(added.rowcount, "这一版已放入目标章", 409)
             original = chapter["content"] or ""

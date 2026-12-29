@@ -126,6 +126,16 @@ export function Writing({
       }
     });
   }
+  const placed = new Set(
+    data.placements.filter((c) => c.current_version).map((c) => c.chapter_id),
+  );
+  function chapters() {
+    void run(async () => {
+      const rows = await api(base.replace(/tree$/, "chapters"));
+      list(rows);
+      choose("");
+    });
+  }
   function place(c: Chapter) {
     if (
       !confirm(
@@ -382,47 +392,52 @@ export function Writing({
         <p>仅追加已保存的独立稿。需要新建章节时，请到「进入创作」先建卷章。</p>
         {data.placements.map((c) => (
           <p key={c.placed_at}>
-            已放入第 {c.chapter_order} 章 · {c.title} ·{" "}
-            {new Date(c.placed_at).toLocaleString()}
+            {c.current_version ? "当前稿" : "历史稿"}已放入第 {c.chapter_order}{" "}
+            章 · {c.title} · {new Date(c.placed_at).toLocaleString()}
           </p>
         ))}
-        {!targets ? (
-          <button
-            disabled={dirty || frozen || !form.draft_text.trim()}
-            onClick={() =>
-              run(async () =>
-                list(await api(base.replace(/tree$/, "chapters"))),
-              )
-            }
-          >
-            选择目标章
-          </button>
-        ) : targets.length ? (
-          <div className="treeRow">
-            <select
-              aria-label="目标章"
-              value={chapter}
-              onChange={(e) => choose(e.target.value)}
-            >
-              <option value="">请选择章节</option>
-              {targets.map((c) => (
-                <option key={c.id} value={c.id} disabled={!!c.is_locked}>
-                  第 {c.chapter_order} 章 · {c.title}（
-                  {c.is_locked ? "已锁定" : c.word_count + " 字"}）
-                </option>
-              ))}
-            </select>
-            <button
-              className="primary"
-              disabled={!target || dirty || frozen}
-              onClick={() => target && place(target)}
-            >
-              追加到章末
-            </button>
-          </div>
-        ) : (
-          <small>本书暂无章节</small>
-        )}
+        <button
+          disabled={dirty || frozen || !form.draft_text.trim()}
+          onClick={chapters}
+        >
+          {targets ? "刷新章节" : "选择目标章"}
+        </button>
+        {targets &&
+          (targets.length ? (
+            <div className="treeRow">
+              <select
+                aria-label="目标章"
+                value={chapter}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">请选择章节</option>
+                {targets.map((c) => (
+                  <option
+                    key={c.id}
+                    value={c.id}
+                    disabled={!!c.is_locked || placed.has(c.id)}
+                  >
+                    第 {c.chapter_order} 章 · {c.title}（
+                    {placed.has(c.id)
+                      ? "当前稿已追加"
+                      : c.is_locked
+                        ? "已锁定"
+                        : c.word_count + " 字"}
+                    ）
+                  </option>
+                ))}
+              </select>
+              <button
+                className="primary"
+                disabled={!target || dirty || frozen}
+                onClick={() => target && place(target)}
+              >
+                追加到章末
+              </button>
+            </div>
+          ) : (
+            <small>本书暂无章节</small>
+          ))}
       </section>
     </div>
   );

@@ -30,7 +30,13 @@ export type Snapshot = {
   trash: Point[];
   node?: StoryForm & { id: string };
   versions: { id: number; size: number; saved_at: string }[];
-  placements: { chapter_order: number; title: string; placed_at: string }[];
+  placements: {
+    chapter_id: string;
+    current_version: number;
+    chapter_order: number;
+    title: string;
+    placed_at: string;
+  }[];
 };
 export function manuscript(n: StoryForm): StoryForm {
   const {
