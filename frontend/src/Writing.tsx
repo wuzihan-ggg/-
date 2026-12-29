@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { BookPlus, Check, History, PenLine, Sparkles } from "lucide-react";
 import { api } from "./db/localDb";
@@ -23,6 +24,8 @@ type Preview = {
   gateway: string;
   preview_id: string;
   prompt: string;
+  estimated_tokens: number;
+  max_tokens: number;
   request: Request;
 };
 type Chapter = {
@@ -112,6 +115,7 @@ export function Writing({
           ab.signal,
           stream,
         );
+        ab.signal.throwIfAborted();
         offer(text);
         see(undefined);
       } catch (e) {
@@ -260,7 +264,7 @@ export function Writing({
               ? "先保存本点，再预览模型将收到的内容。"
               : candidate
                 ? "修改与润色会沿用下方候选稿。重新起稿从情节开始。"
-                : "使用本书大纲、世界观、文风、上级情节和本点设定。先预览，再发送。"}
+                : "使用本书大纲、世界观、文风、上级情节与设定、本点说明。先预览，再发送。"}
           </p>
           <label className="prevToggle">
             <input
@@ -305,6 +309,18 @@ export function Writing({
               <p>
                 {preview.model} · {preview.gateway}
               </p>
+              <p>
+                输入约 {preview.estimated_tokens} Token · 输出上限{" "}
+                {preview.max_tokens} Token
+              </p>
+              {preview.estimated_tokens > 6000 && (
+                <p className="danger">输入较长，确认前请检查模型容量与费用。</p>
+              )}
+              {preview.prompt.includes("<omitted_ancestors>") && (
+                <p className="danger">
+                  较远的上级信息已省略，请核对本点所需设定。
+                </p>
+              )}
               <pre>{preview.prompt}</pre>
               <p>
                 将把上述全文发给已配置的模型，可能产生费用。
@@ -320,6 +336,15 @@ export function Writing({
           )}
           {streaming !== undefined && (
             <>
+              {createPortal(
+                <button
+                  className="primary stopStory"
+                  onClick={() => ctrl.current?.abort()}
+                >
+                  停止生成
+                </button>,
+                document.body,
+              )}
               <pre className="candidate">{streaming || "正在生成…"}</pre>
             </>
           )}

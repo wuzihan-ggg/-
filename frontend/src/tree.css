@@ -563,3 +563,9 @@
     bottom: 8px;
   }
 }
+.stopStory {
+  position: fixed;
+  bottom: 24px;
+  right: 18px;
+  z-index: 4;
+}

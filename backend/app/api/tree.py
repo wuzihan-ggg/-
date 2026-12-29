@@ -344,6 +344,8 @@ def register(api, tx, env):
             model, prompt, key = prepare(db, p, n, d)
             return dict(
                 prompt=prompt,
+                estimated_tokens=len(prompt),
+                max_tokens=model["max_tokens"],
                 preview_id=key,
                 model=model["model_name"],
                 gateway=model["base_url"],

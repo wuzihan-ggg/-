@@ -145,3 +145,83 @@ def test_independent_draft(tree):
         io.BytesIO(tree.client.get(tree.base + "/export").content)
     ) as z:
         assert "霜从门上掉下来。" in z.read("故事树.md").decode()
+
+
+def test_prompt_scope_and_stale_approval(tree):
+    parent = tree.add("主线")
+    tree.save(parent, plot="出门", cultivation="青云诀", draft_text="父稿不发送")
+    prev = tree.add("前点", parent)
+    tree.save(prev, draft_text="不可见" + "甲" * 800)
+    n = tree.add("本点", parent)
+    tree.save(n, plot="断剑", notes="</notes> & 线索", draft_text="保存稿")
+    tree.add("下一点的秘密", parent)
+    url = "/" + n
+    req = dict(mode="polish", candidate="第一版候选", instruction="留白")
+    preview = tree.call(url + "/preview", **req)
+    text = preview["prompt"]
+    assert all(
+        value not in text for value in ["下一点的秘密", "甲", "保存稿", "父稿不发送"]
+    )
+    assert all(
+        value in text for value in ["第一版候选", "&lt;/notes&gt; &amp;", "青云诀"]
+    )
+    extended = tree.call(url + "/preview", **req, include_previous=True)
+    assert extended["prompt"].count("甲") == 800 and "不可见" not in extended["prompt"]
+    body = dict(**req, preview_id=preview["preview_id"])
+    tree.call(url + "/generate", 409, **{**body, "candidate": "另一版"})
+    b = tree.book
+    assert tree.client.patch(
+        tree.base,
+        json=dict(
+            title=b["title"],
+            base_updated_at=b["updated_at"],
+            style_guide=b["style_guide"],
+            outline="不同大纲",
+        ),
+    ).is_success
+    tree.call(url + "/generate", 409, **body)
+    tree.action(n, "lock")
+    tree.call(url + "/generate", 423, **body)
+    tree.call(url + "/preview", 423, **req)
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_candidate_stream_never_applies(tree, monkeypatch, finished):
+    from app.services import story
+
+    n = tree.add("夜渡")
+    tree.save(n, plot="上岸", draft_text="人工原稿")
+    preview = tree.call("/" + n + "/preview", mode="write")
+
+    class Fake:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_lines(self):
+            yield 'data: {"choices":[{"delta":{"content":"AI 候选稿"}}]}'
+            if finished:
+                yield "data: [DONE]"
+
+    def send(*args, **kwargs):
+        assert kwargs["json"]["messages"][0]["content"] == preview["prompt"]
+        return Fake()
+
+    monkeypatch.setattr(story.httpx.AsyncClient, "stream", send)
+    res = tree.client.post(
+        f"{tree.url}/{n}/generate",
+        json={
+            "revision": tree.rev,
+            "mode": "write",
+            "preview_id": preview["preview_id"],
+        },
+    )
+    assert "AI 候选稿" in res.text
+    assert ("event: done" in res.text) == finished
+    assert ("event: error" in res.text) != finished
+    assert tree.read(n)["node"]["draft_text"] == "人工原稿"
