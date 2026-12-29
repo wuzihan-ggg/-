@@ -178,7 +178,8 @@ export function StoryTree({ book, guard }: { book: Book; guard: Guard }) {
     );
     set(fresh);
     loaded(true);
-    change(next, !!id || next === "trash");
+    if (next !== "write" || screen !== "write" || node?.id !== id)
+      change(next, !!id || next === "trash");
     tell(notice);
   }
   function add(d: Creation) {
@@ -370,7 +371,7 @@ export function StoryTree({ book, guard }: { book: Book; guard: Guard }) {
               </div>
               {screen === "write" ? (
                 <Writing
-                  key={node.id + ":" + revision}
+                  key={node.id}
                   base={base}
                   data={snap}
                   locked={locked}

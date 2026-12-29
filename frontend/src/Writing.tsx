@@ -78,6 +78,15 @@ export function Writing({
     () => mark(dirty || !!candidate || !!instruction),
     [mark, dirty, candidate, instruction],
   );
+  // Keep the author's instruction and context choice while refreshing the saved version.
+  useEffect(() => {
+    set(manuscript(node));
+    see(undefined);
+    offer("");
+    history("");
+    list(undefined);
+    choose("");
+  }, [node]);
   function edit(patch: Partial<StoryForm>) {
     see(undefined);
     list(undefined);
