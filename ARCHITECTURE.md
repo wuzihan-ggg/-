@@ -136,3 +136,28 @@ GET /api/style-template 返回 names 与 sections。POST /api/projects、PATCH /
 登录后 GET /api/model-routes 返回各槽位、configured 布尔值和 default 预设。PUT /api/model-routes/{slot} 提交 provider_name、base_url、model_name、api_key_env、temperature、max_tokens 与 updated_at，版本过期返回 409。POST /api/model-routes/{slot}/test?updated_at=版本 经用户确认后发固定短请求，输出上限 64 Token，不发送作品。测试成功表示收到有效响应，不保证复杂任务质量。
 
 服务端限制内置密钥的目的地址。自定义 HTTPS 网关在 .env 配对 MY_GATEWAY_BASE_URL 和 MY_GATEWAY_API_KEY，应用中填相同地址及变量名 MY_GATEWAY_API_KEY。配置密钥后重启服务。应用内路由编辑无需重启。
+
+## 经作者确认的故事树扩展
+
+保留原 16 张表与所有字段。独立脚本 backend/app/db/story_tree.sql 增加四张表。旧库首次安装前先用 VACUUM INTO 生成本机快照，验证完整性和外键，再在事务内建表与补齐书目。备份失败立即中止，检测到部分扩展表时拒绝猜测修复。后续启动仅为缺失故事树记录的作品补空条目。
+
+|表|职责|
+|---|---|
+|story_trees|按作品存储全书大纲及树修订号。大纲随项目读写，以项目 updated_at 检测分叉，未传 outline 时保留原值|
+|story_nodes|项目内的父子引用与同级位置。主干 arc、下级 story、可插入任一级的 daily，均有独立设定、稿件、锁和软删除时间|
+|story_versions|更换独立稿前保留旧的非空文本，历史只读。载入后由作者决定是否保存|
+|story_placements|按故事点、目标章、去首尾空白的稿件摘要防重。实际写入保留完整格式|
+
+接口统一使用已登录的 /api/projects/{p}/tree。列表只含可见节点元数据。已删除的分支从根隐藏，子节点不能通过直接 ID 绕过。父锁约束整个分支。标记删除时如有锁定后代整笔拒绝。操作使用 BEGIN IMMEDIATE 校验当前 revision，成功后递增，过期返回 409。创作预览和生成不递增版本。
+
+|方法与后缀|操作|
+|---|---|
+|GET 空路径或 ?focus={id}|返回 revision、nodes、trash。指定焦点时附本点稿件、历史索引与追加记录|
+|POST 空路径|传 revision、title、kind、parent_id，日常另传同级 before_id|
+|PUT /{id}|提交 revision、title、plot、characters、environment、equipment、skills、cultivation、notes、target_words、draft_text|
+|POST /{id}/action|传 revision 与 action，支持 up、down、lock、unlock、trash、restore。回收期 30 天，单独删除的子分支不会随上级复活|
+|GET /{id}/versions/{vid}|读取当前项目内对应节点的单版稿件|
+|POST /{id}/preview 和 /generate|传 revision、mode、instruction、include_previous，可带 candidate。生成再传 preview_id 并用 SSE 返回，详见 PROMPT_SPEC.md|
+|POST /{id}/place|传 revision、chapter_id 和对应的 base_updated_at。复核作品、目标章所属卷、锁和版本，原子追加并更新字数及全文索引|
+
+故事稿不参与章前时间轴。放入章节不会自动建立状态事件或审核提案。已有章节与独立稿在追加后各自编辑。Markdown ZIP 增加故事树.md，按可见路径导出当前稿与设定，历史和回收站由数据库备份保留。

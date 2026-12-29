@@ -1,13 +1,13 @@
-from contextlib import closing
-from pathlib import Path
 import secrets
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from app.db import story_store
+from app.main import create_app
 
 
 @pytest.fixture
@@ -38,12 +38,12 @@ def test_vacuum_before_upgrade_and_restart(legacy, tmp_path):
         book = client.get("/api/projects").json()[0]
         assert book["outline"] == "" and "旧文风" in book["style_guide"]
         assert client.get("/api/chapters/c").json()["content"] == "旧正文"
-        update = dict(
-            title="旧书",
-            style_guide=book["style_guide"],
-            outline="新大纲",
-            base_updated_at=book["updated_at"],
-        )
+        update = {
+            "title": "旧书",
+            "style_guide": book["style_guide"],
+            "outline": "新大纲",
+            "base_updated_at": book["updated_at"],
+        }
         assert client.patch("/api/projects/old", json=update).is_success
         assert client.patch("/api/projects/old", json=update).status_code == 409
     backups = legacy.parent / "backups"

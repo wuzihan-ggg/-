@@ -3,8 +3,8 @@ import json
 import secrets
 import zipfile
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from app.main import create_app
 
@@ -12,13 +12,13 @@ from app.main import create_app
 def new_book(client, title="渡口"):
     r = client.post(
         "/api/projects",
-        json=dict(
-            title=title,
-            style_guide=json.dumps({"sections": ["对话独立成段"] + [""] * 5}),
-            logline="归乡",
-            outline="寻找旧友",
-            world_rules="北岸禁火",
-        ),
+        json={
+            "title": title,
+            "style_guide": json.dumps({"sections": ["对话独立成段"] + [""] * 5}),
+            "logline": "归乡",
+            "outline": "寻找旧友",
+            "world_rules": "北岸禁火",
+        },
     )
     assert r.status_code == 201, r.text
     return r.json()
@@ -156,7 +156,7 @@ def test_prompt_scope_and_stale_approval(tree):
     tree.save(n, plot="断剑", notes="</notes> & 线索", draft_text="保存稿")
     tree.add("下一点的秘密", parent)
     url = "/" + n
-    req = dict(mode="polish", candidate="第一版候选", instruction="留白")
+    req = {"mode": "polish", "candidate": "第一版候选", "instruction": "留白"}
     preview = tree.call(url + "/preview", **req)
     text = preview["prompt"]
     assert all(
@@ -172,12 +172,12 @@ def test_prompt_scope_and_stale_approval(tree):
     b = tree.book
     assert tree.client.patch(
         tree.base,
-        json=dict(
-            title=b["title"],
-            base_updated_at=b["updated_at"],
-            style_guide=b["style_guide"],
-            outline="不同大纲",
-        ),
+        json={
+            "title": b["title"],
+            "base_updated_at": b["updated_at"],
+            "style_guide": b["style_guide"],
+            "outline": "不同大纲",
+        },
     ).is_success
     tree.call(url + "/generate", 409, **body)
     tree.action(n, "lock")
@@ -228,9 +228,10 @@ def test_candidate_stream_never_applies(tree, monkeypatch, finished):
 
 
 def create_chapter(tree, base):
-    v = tree.client.post(base + "/volumes", json=dict(title="卷一")).json()
+    v = tree.client.post(base + "/volumes", json={"title": "卷一"}).json()
     return tree.client.post(
-        base + "/chapters", json=dict(volume_id=v["id"], title="初见", content="原稿。")
+        base + "/chapters",
+        json={"volume_id": v["id"], "title": "初见", "content": "原稿。"},
     ).json()
 
 
@@ -252,9 +253,9 @@ def test_placement_integrity_and_history(tree):
     )
     place(foreign, 422)
     place(dict(c, updated_at="stale"), 409)
-    tree.client.patch(chapter_url + "/lock", json=dict(is_locked=1))
+    tree.client.patch(chapter_url + "/lock", json={"is_locked": 1})
     place(c, 423)
-    tree.client.patch(chapter_url + "/lock", json=dict(is_locked=0))
+    tree.client.patch(chapter_url + "/lock", json={"is_locked": 0})
 
     def read():
         return tree.client.get(chapter_url).json()
@@ -278,3 +279,86 @@ def test_placement_integrity_and_history(tree):
     tree.action(n, "restore")
     assert tree.read(n)["node"]["draft_text"] == "改写后的独立稿"
     assert read()["content"] == expected
+
+
+def test_long_tree_projection(tree, tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(tmp_path / "data/novel.db")) as db, db:
+        db.executemany(
+            """INSERT INTO story_nodes(id,project_id,parent_id,kind,position,title,plot,draft_text,updated_at)
+          VALUES(?,?,?,?,1,?,?,?,CURRENT_TIMESTAMP)""",
+            (
+                (
+                    str(i),
+                    tree.book["id"],
+                    str(i - 1) if i else None,
+                    "story" if i else "arc",
+                    f"点{i}",
+                    f"情节{i}",
+                    "稿" * 1000,
+                )
+                for i in range(1100)
+            ),
+        )
+    res = tree.read("1099")
+    assert len(res["nodes"]) == 1100 and res["nodes"][-1]["depth"] == 1099
+    assert all("draft_text" not in n and "plot" not in n for n in res["nodes"])
+    text = tree.call("/1099/preview", mode="write")["prompt"]
+    assert (
+        len(text) < 6000
+        and "情节1098" in text
+        and "稿" * 100 not in text
+        and "<omitted_ancestors>" in text
+    )
+
+
+def test_insertion_does_not_move_locked_nodes(tree):
+    a = tree.add("首篇")
+    b = tree.add("次篇")
+    tree.action(b, "lock")
+    old = tree.read(b)["node"]
+    for i in range(12):
+        tree.add("日常" + str(i), before_id=b)
+    assert old == tree.read(b)["node"]
+    tree.action(a, "trash")
+    tree.action(a, "restore")
+
+
+def test_recovery_scope_and_clock(tree, tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    parent = tree.add("入山")
+    child = tree.add("得剑", parent)
+    other = Tree(tree.client)
+    other.call(status=404, kind="story", parent_id=parent, title="不可跨书")
+    tree.call(status=409, kind="arc", title="冲突", revision=0)
+    tree.action(child, "trash")
+    tree.action(parent, "trash")
+    tree.action(child, "restore", 404)
+    tree.action(parent, "restore")
+    assert not tree.read()["nodes"][0]["parent_id"]
+    assert [n["id"] for n in tree.read()["trash"]] == [child]
+    with closing(sqlite3.connect(tmp_path / "data/novel.db")) as db, db:
+        db.execute(
+            "UPDATE story_nodes SET deleted_at=datetime('now','-31 days') WHERE id=?",
+            (child,),
+        )
+    assert not tree.read()["trash"]
+    tree.action(child, "restore", 409)
+
+
+def test_legacy_dense_positions(tree, tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    a = tree.add("甲")
+    b = tree.add("乙")
+    tree.action(b, "lock")
+    with closing(sqlite3.connect(tmp_path / "data/novel.db")) as db, db:
+        db.executemany("UPDATE story_nodes SET position=? WHERE id=?", [(1, a), (2, b)])
+    f = tree.add("过渡", before_id=b)
+    assert [x["id"] for x in tree.read()["nodes"]] == [a, f, b]
+    assert tree.read(b)["node"]["position"] == 2

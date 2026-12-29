@@ -36,4 +36,4 @@
 
 - [任务和待决设计](WORK_PLAN.md) · [用例及验证范围](ACCEPTANCE.md) · [架构](ARCHITECTURE.md) · [交互](UI_SPEC.md) · [模型契约](PROMPT_SPEC.md)
 - 在 backend 使用项目虚拟环境运行 `pytest -q`。在 frontend 运行 `npx tsc --noEmit` 和 `npx vite build`。
-- Linux 浏览器回归需本机端口 8000 空闲、根目录 .venv、已构建的 frontend/dist、安装 Playwright 的测试 Python 和 /usr/bin/chromium。在仓库根运行 `python frontend/tests/browser_flow.py`。脚本启动独立临时库，仅用于隔离测试环境。
+- Linux 浏览器回归需本机端口 8000 空闲、根目录 .venv、已构建的 frontend/dist、安装 Playwright 的测试 Python 和 /usr/bin/chromium。在仓库根依次运行 `python frontend/tests/story_flow.py` 和 `python frontend/tests/browser_flow.py`。脚本启动独立临时库，仅用于隔离测试环境。

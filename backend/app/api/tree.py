@@ -7,9 +7,9 @@ from uuid import uuid4
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from .studio import clean, now, one, require, rows, scoped, update, writable
 from ..services.story import digest, route, stream
 from ..services.tree_prompt import story_prompt
+from .studio import clean, now, one, require, rows, scoped, update, writable
 
 
 class Version(BaseModel):
@@ -78,14 +78,32 @@ def advance(db, p, n):
 
 def path_to(db, p, n, *, write=False, restore=False, unlock=False):
     """Walk to the root so a hidden or locked branch cannot be bypassed by ID."""
+    if n is None:
+        return []
+    # One indexed walk for arbitrary depth. Read manuscript text only for the focused point.
+    chain = rows(
+        db,
+        """
+      WITH RECURSIVE lineage(id) AS (
+        SELECT ? UNION
+        SELECT parent_id FROM story_nodes s JOIN lineage l ON l.id=s.id
+        WHERE s.project_id=? AND parent_id IS NOT NULL
+      )
+      SELECT s.id,s.project_id,s.parent_id,s.position,s.title,s.kind,s.is_locked,
+             s.plot,s.characters,s.environment,s.equipment,s.skills,s.cultivation,
+             s.notes,s.target_words,s.updated_at,s.deleted_at,
+             CASE WHEN s.id=? THEN s.draft_text END AS draft_text,
+             julianday('now')-julianday(s.deleted_at)<=30 AS recoverable
+      FROM lineage l JOIN story_nodes s ON s.id=l.id WHERE s.project_id=?
+    """,
+        (n, p, n, p),
+    )
+    index = {row["id"]: row for row in chain}
     trail = []
     while n is not None:
-        row = db.execute(
-            "SELECT *, julianday('now')-julianday(deleted_at)<=30 AS recoverable FROM story_nodes WHERE project_id=? AND id=?",
-            (p, n),
-        ).fetchone()
+        row = index.pop(n, None)
         require(row, "故事点不存在", 404)
-        node = dict(row)
+        node = row
         if restore and not trail:
             require(node["recoverable"], "故事点不在可还原期限内", 409)
         else:
@@ -139,6 +157,36 @@ def unlocked_branch(db, p, n):
     require(not locked, "分支内有锁定的故事点", 423)
 
 
+# Leave room for daily interludes so a single insert rarely rewrites a sibling.
+POSITION_STEP = 1 << 20
+
+
+def before_position(db, project, parent, position):
+    group = (project, parent)
+    preceding = db.execute(
+        "SELECT max(position) FROM story_nodes WHERE project_id=? AND parent_id IS ? AND position<?",
+        (*group, position),
+    ).fetchone()[0]
+    if preceding is None:
+        return position - POSITION_STEP
+    if position - preceding > 1:
+        return (position + preceding) // 2
+
+    # Dense ranges include legacy sequential positions. Shift only an unlocked side.
+    for condition, delta in ((">=", POSITION_STEP), ("<", -POSITION_STEP)):
+        where = f"project_id=? AND parent_id IS ? AND position{condition}?"
+        args = (*group, position)
+        if not db.execute(
+            f"SELECT 1 FROM story_nodes WHERE {where} AND is_locked=1 LIMIT 1", args
+        ).fetchone():
+            db.execute(
+                f"UPDATE story_nodes SET position=position+? WHERE {where}",
+                (delta, *args),
+            )
+            return position + delta // 2
+    require(False, "插入位置两侧已锁定，请先解锁一侧", 423)
+
+
 def export_tree(db, p, z):
     tree = tree_info(db, p)
     nodes, _ = outline(db, p, full=True)
@@ -173,7 +221,7 @@ def register(api, tx, env):
         with tx() as db:
             info = tree_info(db, p)
             nodes, trash = outline(db, p)
-            result = dict(revision=info["revision"], nodes=nodes, trash=trash)
+            result = {"revision": info["revision"], "nodes": nodes, "trash": trash}
             if focus:
                 result["node"] = path_to(db, p, focus)[-1]
                 result["versions"] = rows(
@@ -213,19 +261,15 @@ def register(api, tx, env):
                 require(d.before_id, "请选择插入位置")
                 target = path_to(db, p, d.before_id)[-1]
                 require(target["parent_id"] == d.parent_id, "插入位置不属于同一分支")
-                pos = target["position"]
-                db.execute(
-                    "UPDATE story_nodes SET position=position+1 WHERE project_id=? AND parent_id IS ? AND position>=?",
-                    (p, d.parent_id, pos),
-                )
+                pos = before_position(db, p, d.parent_id, target["position"])
             else:
                 require(
                     d.before_id is None and (d.kind == "arc") == (d.parent_id is None),
                     "大故事位于主干，小故事需指定上级",
                 )
                 pos = db.execute(
-                    "SELECT coalesce(max(position),0)+1 FROM story_nodes WHERE project_id=? AND parent_id IS ?",
-                    (p, d.parent_id),
+                    "SELECT coalesce(max(position),0)+? FROM story_nodes WHERE project_id=? AND parent_id IS ?",
+                    (POSITION_STEP, p, d.parent_id),
                 ).fetchone()[0]
             n = str(uuid4())
             db.execute(
@@ -343,14 +387,14 @@ def register(api, tx, env):
     def preview(p: str, n: str, d: Compose):
         with tx() as db:
             model, prompt, key = prepare(db, p, n, d)
-            return dict(
-                prompt=prompt,
-                estimated_tokens=len(prompt),
-                max_tokens=model["max_tokens"],
-                preview_id=key,
-                model=model["model_name"],
-                gateway=model["base_url"],
-            )
+            return {
+                "prompt": prompt,
+                "estimated_tokens": len(prompt),
+                "max_tokens": model["max_tokens"],
+                "preview_id": key,
+                "model": model["model_name"],
+                "gateway": model["base_url"],
+            }
 
     @router.post("/{n}/generate")
     async def generate(p: str, n: str, d: Send):

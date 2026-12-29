@@ -1,5 +1,6 @@
 from xml.sax.saxutils import escape
-from .context_compiler import read_guide, compile_style
+
+from .context_compiler import compile_style, read_guide
 
 TASKS = {
     "write": "依照本点情节创作一篇完整的独立故事。",

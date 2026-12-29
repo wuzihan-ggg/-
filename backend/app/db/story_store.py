@@ -1,7 +1,7 @@
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
-import sqlite3
 
 TABLES = {"story_trees", "story_nodes", "story_placements", "story_versions"}
 

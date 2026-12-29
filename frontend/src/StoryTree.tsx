@@ -140,7 +140,8 @@ export function StoryTree({ book, guard }: { book: Book; guard: Guard }) {
     cur;
     cur = cur.parent_id ? index.get(cur.parent_id) : undefined
   )
-    path.unshift(cur);
+    path.push(cur);
+  path.reverse();
   useEffect(() => guard(dirty || !!title, busy), [guard, dirty, title, busy]);
   useEffect(() => {
     void run(() => load());
